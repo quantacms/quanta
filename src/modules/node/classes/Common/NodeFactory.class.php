@@ -15,6 +15,21 @@
   class NodeFactory
   {
     /**
+     * JSON attributes that decide how a node can be logged into, which roles
+     * it grants and who may access it. A change-author payload never sets
+     * them; they change only through the user and access code that
+     * authorizes such changes.
+     */
+    private const PROTECTED_ATTRIBUTES = array('password', 'roles', 'permissions', 'email');
+
+    /**
+     * JSON attributes a duplicate never takes from its source. A copy is new
+     * content, not a second login with the source's password or roles: login
+     * finds a user by node name anywhere in the tree.
+     */
+    private const UNCOPIED_ATTRIBUTES = array('password', 'roles');
+
+    /**
      * Load a node, by checking access and running hooks.
      *
      * @param Environment $env
@@ -469,13 +484,27 @@
       }
       $env->setData('action', $action);
 
+      // Duplicate and change-author write as soon as they are dispatched, so
+      // they are authorized here, before anything is written, against the
+      // nodes they touch. The access check further down comes after these
+      // writes and is made against the father named in the request.
+      if ($action == Node::NODE_ACTION_DUPLICATE || $action == Node::NODE_ACTION_CHANGE_AUTHOR) {
+        $source_node = (isset($form_data['edit-path']) && is_string($form_data['edit-path'])) ? NodeFactory::load($env, $form_data['edit-path']) : NULL;
+        $allowed = ($action == Node::NODE_ACTION_DUPLICATE)
+          ? self::mayDuplicate($env, $source_node, $father)
+          : self::mayChangeAuthor($env, $source_node, isset($form_data['author']) ? $form_data['author'] : NULL);
+        if (!$allowed) {
+          $response->redirect = '/403';
+          return json_encode($response);
+        }
+      }
+
       if ($action == Node::NODE_ACTION_DUPLICATE) {
-        $source_node = NodeFactory::load($env, $form_data['edit-path']);
-        self::duplicate($env, $source_node, $node_name, $father, $language, true, ['title' => $form_data['edit-title']], ['description'], $form_data['exclude']);
+        self::duplicate($env, $source_node, $node_name, $father, $language, true,
+          ['title' => $form_data['edit-title']], ['description'], $form_data['exclude'], TRUE);
       } elseif ($action == Node::NODE_ACTION_CHANGE_AUTHOR) {
-        $source_node = NodeFactory::load($env, $form_data['edit-path']);
         $payload_data = isset($form_data['payload']) && $form_data['payload'] ? explode(',', $form_data['payload']) : array();
-        self::changeAuthor($env, $source_node, $form_data['author'], $form_data['subnodes'], $payload_data);
+        self::changeAuthor($env, $source_node, $form_data['author'], $form_data['subnodes'], $payload_data, TRUE);
       }
 
       $path = $env->nodePath($node_name);
@@ -738,7 +767,17 @@
       );
     }
 
-    public static function duplicate($env, $source_node, $new_node_name, $father, $language = Localization::LANGUAGE_NEUTRAL, $subnodes = true, $overrides = array(), $overrides_sub_nodes = array(), $exclude = '')
+    /**
+     * Copies a node, with its translations, files and (optionally) subnodes.
+     *
+     * @param bool $check_access
+     *   When TRUE, a subnode the current user may not view is not copied, nor
+     *   is anything below it. requestAction() authorizes the source node and
+     *   the destination before calling this; this keeps the copy to what the
+     *   user may see. Callers acting on their own behalf (no request) leave
+     *   it FALSE.
+     */
+    public static function duplicate($env, $source_node, $new_node_name, $father, $language = Localization::LANGUAGE_NEUTRAL, $subnodes = true, $overrides = array(), $overrides_sub_nodes = array(), $exclude = '', $check_access = FALSE)
     {
       $exclude = explode(',', $exclude);
       $new_node = self::createNode($env, $source_node, $new_node_name, $father, $language, $overrides, $exclude);
@@ -756,7 +795,11 @@
         // never fired, and createNode() for $language is idempotent.
         // Load the description node
         $source_desc_node = NodeFactory::load($env, $source_node->getName(), $lang);
-        self::createNode($env, $source_desc_node, $new_node_name, $father, $lang, $overrides);
+        // Every translation of the copy leaves out $exclude. This loop writes
+        // each translation again from the source's document, the one
+        // createNode() wrote above included, so without $exclude here the
+        // excluded attributes would be copied back.
+        self::createNode($env, $source_desc_node, $new_node_name, $father, $lang, $overrides, $exclude);
       }
       // Copy all other files (e.g., images, etc.) except `data*.json`
       $all_files = glob($source_node->path . '/*'); // Get all files in the directory
@@ -774,6 +817,9 @@
       if ($subnodes) {
         $source_sub_nodes = new DirList($env, $source_node->name, null, [], 'node');
         foreach ($source_sub_nodes->getItems() as $subnode) {
+          if ($check_access && !NodeAccess::check($env, Node::NODE_ACTION_VIEW, array('node' => $subnode))) {
+            continue;
+          }
           // Replace the source node name in subnode with the new node's name
           $new_subnode_name = str_replace($source_node->name, $new_node_name, $subnode->name);
           if (!str_contains($subnode->name, $source_node->name)) {
@@ -787,15 +833,29 @@
               $overrides = [];
             }
           }
-          self::duplicate($env, $subnode, $new_subnode_name, $new_subnode_father, null, true, $overrides);
+          self::duplicate($env, $subnode, $new_subnode_name, $new_subnode_father, null, true, $overrides, array(), '', $check_access);
         }
       }
       // Return the new cloned node
       return $new_node;
     }
 
-    public static function changeAuthor($env, $node, $author, $subnodes = true, $payload = array())
+    /**
+     * Makes $author the author of a node and, optionally, of its subnodes.
+     *
+     * @param array $payload
+     *   Further JSON attributes to set to $author on each node, for sites that
+     *   keep the owner in a field of their own. The attributes in
+     *   PROTECTED_ATTRIBUTES are never set this way.
+     * @param bool $check_access
+     *   When TRUE, a subnode the current user may not edit is left as it is,
+     *   with everything below it. requestAction() authorizes the node itself
+     *   before calling this. Callers acting on their own behalf (no request)
+     *   leave it FALSE.
+     */
+    public static function changeAuthor($env, $node, $author, $subnodes = true, $payload = array(), $check_access = FALSE)
     {
+      $payload = array_diff(array_filter(array_map('trim', $payload), 'strlen'), self::PROTECTED_ATTRIBUTES);
       $node->setAuthor($author);
       foreach ($payload as $key) {
         $node->setAttributeJSON($key, $author);
@@ -808,15 +868,74 @@
       if ($subnodes) {
         $subnodes = new DirList($env, $node->name, null, [], 'node');
         foreach ($subnodes->getItems() as $subnode) {
-          self::changeAuthor($env, $subnode, $author, true, $payload);
+          if ($check_access && !NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $subnode))) {
+            continue;
+          }
+          self::changeAuthor($env, $subnode, $author, true, $payload, $check_access);
         }
       }
+    }
+
+    /**
+     * Checks that the current user may duplicate a node under a father.
+     *
+     * The copy is new content under the father, made from what the source
+     * shows. So the user needs view access to the source and add access to
+     * the father. The father may not be the source or anything below it,
+     * because then the copy would be inside the subtree being copied, and
+     * would be copied again without end.
+     */
+    private static function mayDuplicate(Environment $env, $source_node, $father_name)
+    {
+      if (empty($source_node) || !$source_node->exists || !is_string($father_name) || $father_name === '') {
+        return FALSE;
+      }
+      $father_node = NodeFactory::load($env, $father_name);
+      if (!$father_node->exists) {
+        return FALSE;
+      }
+      $father_node->buildLineage();
+      if ($father_node->getName() == $source_node->getName() || $father_node->hasParent($source_node->getName())) {
+        return FALSE;
+      }
+      return NodeAccess::check($env, Node::NODE_ACTION_VIEW, array('node' => $source_node))
+        && NodeAccess::check($env, Node::NODE_ACTION_ADD, array('node' => $father_node));
+    }
+
+    /**
+     * Checks that the current user may make $author the author of a node.
+     *
+     * Changing the author rewrites the node, so it takes a logged-in user with
+     * edit access to it. changeAuthor() checks subnodes one by one as it
+     * reaches them. The new author has to be an existing user, which is what
+     * Node::validate() asks of every saved node: changeAuthor() saves without
+     * validating.
+     */
+    private static function mayChangeAuthor(Environment $env, $node, $author)
+    {
+      if (UserFactory::current($env)->isAnonymous()) {
+        return FALSE;
+      }
+      if (empty($node) || !$node->exists || !is_string($author) || $author === '') {
+        return FALSE;
+      }
+      $author_user = new User($env, $author);
+      if (!$author_user->exists) {
+        return FALSE;
+      }
+      return NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $node));
     }
 
     private static function createNode($env, $source_node, $new_node_name, $father, $language, $overrides = [], $exclude = [])
     {
       $new_node = new Node($env, $new_node_name, $father, $language);
-      $new_node->json = $source_node->json;
+      // A clone: NodeFactory::load() keeps the source object for the rest of
+      // the request, and what is removed from the copy below must not be
+      // removed from the source's JSON as well.
+      $new_node->json = clone $source_node->json;
+      foreach (self::UNCOPIED_ATTRIBUTES as $key) {
+        $new_node->removeAttributeJSON($key);
+      }
       $new_node->setTitle($source_node->getTitle());
       $new_node->setTeaser($source_node->getTeaser());
       $new_node->setBody($source_node->getBody());
