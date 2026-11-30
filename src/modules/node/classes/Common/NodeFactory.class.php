@@ -30,6 +30,12 @@
     private const UNCOPIED_ATTRIBUTES = array('password', 'roles');
 
     /**
+     * The node whose direct children are the user accounts. UserFactory
+     * resolves a user from an email among them.
+     */
+    private const USERS_CONTAINER = '_users';
+
+    /**
      * Load a node, by checking access and running hooks.
      *
      * @param Environment $env
@@ -500,8 +506,8 @@
       }
 
       if ($action == Node::NODE_ACTION_DUPLICATE) {
-        self::duplicate($env, $source_node, $node_name, $father, $language, true,
-          ['title' => $form_data['edit-title']], ['description'], $form_data['exclude'], TRUE);
+        $duplicate_overrides = ['title' => $form_data['edit-title']];
+        self::duplicate($env, $source_node, $node_name, $father, $language, true, $duplicate_overrides, ['description'], $form_data['exclude'], TRUE);
       } elseif ($action == Node::NODE_ACTION_CHANGE_AUTHOR) {
         $payload_data = isset($form_data['payload']) && $form_data['payload'] ? explode(',', $form_data['payload']) : array();
         self::changeAuthor($env, $source_node, $form_data['author'], $form_data['subnodes'], $payload_data, TRUE);
@@ -825,6 +831,13 @@
           if (!str_contains($subnode->name, $source_node->name)) {
             $new_subnode_name = $env->getCandidatePath($subnode->getTitle());
           }
+          // Node names are unique across the tree, and a Node built with the
+          // name of an existing node saves into that node, wherever it is. A
+          // subnode name that maps onto an existing node would overwrite it,
+          // so the copy takes a free variant of the name instead.
+          elseif ($env->db()->exists($new_subnode_name)) {
+            $new_subnode_name = $env->getCandidatePath($new_subnode_name);
+          }
           // Fix the father name
           $new_subnode_father = str_replace($source_node->father, $new_node_name, $new_node_name);
           // Recursively clone subnodes
@@ -884,6 +897,11 @@
      * the father. The father may not be the source or anything below it,
      * because then the copy would be inside the subtree being copied, and
      * would be copied again without end.
+     *
+     * Accounts are created by registration, not by copying one. A copy of a
+     * user node would put that account's email on a second node, and a copy
+     * made directly in the users container would be taken for an account
+     * wherever a user is resolved from an email.
      */
     private static function mayDuplicate(Environment $env, $source_node, $father_name)
     {
@@ -892,6 +910,12 @@
       }
       $father_node = NodeFactory::load($env, $father_name);
       if (!$father_node->exists) {
+        return FALSE;
+      }
+      // The lineage, not getFather(): duplicate() reads the source's father
+      // property as a string, and getFather() would set it to a Node.
+      $source_node->buildLineage();
+      if ($father_node->getName() == self::USERS_CONTAINER || array_key_last($source_node->getLineage()) === self::USERS_CONTAINER) {
         return FALSE;
       }
       $father_node->buildLineage();
