@@ -20,11 +20,13 @@ TMP="${TMPDIR:-/tmp}/qdbstat-dashboard-test.$$"
 mkdir -p "$TMP/bin"
 trap 'rm -rf "$TMP"' EXIT
 
-# The stub prints its argv and exits 0, so a test can assert on what the
-# wrapper would have run without needing a segment or a port.
+# The stub prints its argv, and the trash bin it was handed, and exits 0, so a
+# test can assert on what the wrapper would have run without needing a segment
+# or a port.
 cat > "$TMP/bin/qdbstat" <<'STUB'
 #!/bin/sh
 echo "qdbstat $*"
+echo "trash=${QUANTA_DB_TRASHBIN_DIR:-}"
 STUB
 chmod +x "$TMP/bin/qdbstat"
 PATH="$TMP/bin:$PATH"
@@ -105,6 +107,34 @@ run QUANTA_DB_DASHBOARD_LISTEN=0.0.0.0:9110 QUANTA_DB_DASHBOARD_TOKEN=s3cret
 case "$out" in
     *WARNING*) bad "a wide bind WITH a token must not warn" "$out" ;;
     *) ok ;;
+esac
+
+# --- the trash bin an import uses ------------------------------------------
+
+# The image keeps the site's trash bin in the extension's ini, which qdbstat
+# does not read: the wrapper hands it over, so an import displaces files to
+# where Quanta's own deletes go and not to pod-local storage.
+mkdir -p "$TMP/ini/conf.d"
+printf 'quanta_db.root=/srv/site\nquanta_db.trashbin_dir=/srv/static/tmp/site/trashbin\n' \
+    > "$TMP/ini/conf.d/quanta-db.ini"
+run QUANTA_DB_DASHBOARD_LISTEN=127.0.0.1:9110 "PHP_INI_DIR=$TMP/ini"
+case "$out" in
+    *"trash=/srv/static/tmp/site/trashbin"*) ok ;;
+    *) bad "the ini's trashbin_dir must reach qdbstat" "$out" ;;
+esac
+
+# One set in the environment is a deliberate choice and wins.
+run QUANTA_DB_DASHBOARD_LISTEN=127.0.0.1:9110 "PHP_INI_DIR=$TMP/ini" QUANTA_DB_TRASHBIN_DIR=/elsewhere
+case "$out" in
+    *"trash=/elsewhere"*) ok ;;
+    *) bad "QUANTA_DB_TRASHBIN_DIR from the environment must win over the ini" "$out" ;;
+esac
+
+# No ini at all (a bare qdbstat install) leaves qdbstat to its own default.
+run QUANTA_DB_DASHBOARD_LISTEN=127.0.0.1:9110 "PHP_INI_DIR=$TMP/none" QUANTA_DB_TRASHBIN_DIR=
+case "$out" in
+    *"trash=") ok ;;
+    *) bad "with no ini the wrapper must not invent a trash bin" "$out" ;;
 esac
 
 echo "  $pass passed, $fail failed"

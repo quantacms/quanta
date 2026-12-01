@@ -1,5 +1,5 @@
-//! `qdbstat --dashboard` — a read-only web browser for what the qdb
-//! actually holds.
+//! `qdbstat --dashboard` — a web browser for what the qdb actually holds,
+//! and the export/import of parts of the data root.
 //!
 //! The terminal dashboard and `/metrics` answer "is the index healthy"; this
 //! answers "what is *in* it" — every node, its position in the tree, its links,
@@ -12,14 +12,21 @@
 //!     while silently answering a different question — "what is on disk" rather
 //!     than "what is served". When there is no segment it says so and shows
 //!     nothing else. That is the useful answer, not a degraded one.
-//!   * **Read-only by construction.** The mapping is `PROT_READ`, no route
-//!     mutates, and node names arriving from a query string are only ever hash
-//!     keys for `SegmentReader::lookup` — they never become a path, so there is
-//!     no traversal surface to get wrong.
+//!   * **Read-only unless import is switched on.** The mapping is `PROT_READ`,
+//!     and node names arriving from a query string are only ever hash keys for
+//!     `SegmentReader::lookup` — they never become a path, so there is no
+//!     traversal surface to get wrong. The one route that writes,
+//!     `/api/import`, is off unless the operator opts in AND sets the shared
+//!     secret, and the part names it and `/api/export` take are checked in
+//!     `transfer`, the only module here that turns a request into a path.
 //!   * **It serves content, not counters.** `/metrics` deliberately exposes no
 //!     paths and no document bodies; this exposes both. Hence a loopback
 //!     default and the optional shared-secret check below, where the exporter
 //!     needs neither.
+//!
+//! Export and import (`transfer`) are the exception to the first rule: an
+//! archive is a backup, so it is made from the files, which are the source of
+//! truth, and applied back to them.
 //!
 //! Every request opens the segment afresh (see `View::open`). That costs an
 //! open + mmap + munmap and buys the two things a cached mapping cannot give:
@@ -28,7 +35,7 @@
 #![allow(dead_code)]
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -39,6 +46,7 @@ use serde_json::{json, Map, Value};
 use crate::image;
 use crate::metrics;
 use crate::shm::{self, Lookup, RecordView, SegmentReader};
+use crate::transfer;
 
 /// Loopback, unlike the exporter's `0.0.0.0`, and for the reason in the module
 /// docs: the payload here is site content. `kubectl port-forward` reaches it
@@ -70,7 +78,11 @@ const LIST_DEFAULT_LIMIT: usize = 200;
 
 /// Request-line and header limits. Neither is a security boundary on its own —
 /// the timeouts are — but they keep one connection from reading forever.
-const MAX_LINE: usize = 8 * 1024;
+///
+/// Sized for the export and import routes, whose part list rides in the query
+/// string: a few hundred `part=` pairs is a legitimate request, and a GET is
+/// what lets a browser stream the download straight to disk.
+const MAX_LINE: usize = 64 * 1024;
 const MAX_HEADERS: usize = 64;
 
 const INDEX_HTML: &str = include_str!("dashboard/index.html");
@@ -82,8 +94,9 @@ pub struct Config {
     pub addr: String,
     pub shm_path: PathBuf,
     pub data_dir: PathBuf,
-    /// Shared secret required on every route but `/healthz`, or `None` for an
-    /// unauthenticated dashboard (announced at startup).
+    /// Shared secret required on every `/api/*` route, or `None` for an
+    /// unauthenticated dashboard (announced at startup). `/healthz` and the
+    /// page's own static files are served without it.
     pub token: Option<String>,
     /// URL prefix this dashboard is reached at, normalised by
     /// [`normalize_base`]: `""` at the root, or `"/qdb"` — leading slash, no
@@ -98,6 +111,8 @@ pub struct Config {
     /// `/app.js`, outside the prefix. Knowing the prefix here fixes both, and
     /// keeps the deployment's ingress plain.
     pub base_path: String,
+    /// What `/api/export` and `/api/import` may do, and with which root.
+    pub transfer: transfer::Policy,
 }
 
 /// Normalise a base path: `""`, `"/"`, `"qdb"`, `"/qdb/"` all mean the same two
@@ -916,39 +931,44 @@ fn route_summary(view: &View) -> Response {
 // HTTP plumbing
 // ---------------------------------------------------------------------------
 
+/// A body produced while it is sent: an export, or an import's progress.
+/// Run on the connection's own thread, after the head is on the wire.
+pub type BodyStream = Box<dyn FnOnce(&mut dyn Write) -> std::io::Result<()>>;
+
 pub struct Response {
     status: u16,
     content_type: &'static str,
     body: Vec<u8>,
     /// Extra headers, already formatted as `Name: value` lines.
     extra: Vec<String>,
+    /// When set, `body` is unused and the response has no Content-Length:
+    /// it ends when the connection closes, which `Connection: close` already
+    /// promises. Its size is not known until it has been produced.
+    stream: Option<BodyStream>,
+}
+
+fn response(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
+    Response { status, content_type, body, extra: Vec::new(), stream: None }
 }
 
 fn json_response(status: u16, v: &Value) -> Response {
-    Response {
+    response(
         status,
-        content_type: "application/json; charset=utf-8",
-        body: serde_json::to_vec(v).unwrap_or_else(|_| b"{\"error\":\"encode failed\"}".to_vec()),
-        extra: Vec::new(),
-    }
+        "application/json; charset=utf-8",
+        serde_json::to_vec(v).unwrap_or_else(|_| b"{\"error\":\"encode failed\"}".to_vec()),
+    )
 }
 
 fn text_response(status: u16, body: &str) -> Response {
-    Response {
-        status,
-        content_type: "text/plain; charset=utf-8",
-        body: body.as_bytes().to_vec(),
-        extra: Vec::new(),
-    }
+    response(status, "text/plain; charset=utf-8", body.as_bytes().to_vec())
 }
 
 fn asset(content_type: &'static str, body: &str) -> Response {
-    Response {
-        status: 200,
-        content_type,
-        body: body.as_bytes().to_vec(),
-        extra: Vec::new(),
-    }
+    response(200, content_type, body.as_bytes().to_vec())
+}
+
+fn streamed(content_type: &'static str, stream: BodyStream) -> Response {
+    Response { status: 200, content_type, body: Vec::new(), extra: Vec::new(), stream: Some(stream) }
 }
 
 fn bad_request(detail: &str) -> Response {
@@ -964,7 +984,12 @@ fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
+        411 => "Length Required",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         429 => "Too Many Requests",
+        500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "Error",
     }
@@ -980,8 +1005,13 @@ impl Response {
     /// it: one request per connection, and a keep-alive we do not honour makes
     /// every client wait out its own timeout.
     fn encode(&self, head_only: bool) -> Vec<u8> {
+        // A streamed body has no length to announce; the close ends it.
+        let length = match self.stream {
+            Some(_) => String::new(),
+            None => format!("Content-Length: {}\r\n", self.body.len()),
+        };
         let mut head = format!(
-            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\n{}Connection: close\r\n\
              Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
              Referrer-Policy: no-referrer\r\n\
              Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; \
@@ -989,7 +1019,7 @@ impl Response {
             self.status,
             reason(self.status),
             self.content_type,
-            self.body.len()
+            length
         );
         for h in &self.extra {
             head.push_str(h);
@@ -1001,6 +1031,15 @@ impl Response {
             out.extend_from_slice(&self.body);
         }
         out
+    }
+
+    /// Send the whole response: the head, then the body or its stream.
+    pub fn write_to(self, w: &mut dyn Write, head_only: bool) -> std::io::Result<()> {
+        w.write_all(&self.encode(head_only))?;
+        if let (Some(stream), false) = (self.stream, head_only) {
+            stream(w)?;
+        }
+        w.flush()
     }
 }
 
@@ -1023,6 +1062,13 @@ impl Query {
 
     pub fn get(&self, key: &str) -> Option<String> {
         self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+    }
+
+    /// Every value of a repeated key, in order. The part lists use repeated
+    /// `part=` rather than one separated value because a part name may hold
+    /// any character a directory name can — a separator included.
+    pub fn get_all(&self, key: &str) -> Vec<String> {
+        self.0.iter().filter(|(k, _)| k == key).map(|(_, v)| v.clone()).collect()
     }
 
     fn get_usize(&self, key: &str) -> Option<usize> {
@@ -1136,8 +1182,36 @@ fn strip_base<'a>(base: &str, path: &'a str) -> Base<'a> {
     }
 }
 
-/// Route one parsed request. Split out from the connection loop so the whole
-/// surface is testable without a socket.
+/// What the server keeps of a request's head.
+pub struct Head {
+    pub method: String,
+    pub target: String,
+    pub auth: Option<String>,
+    pub content_type: Option<String>,
+    pub content_length: Option<u64>,
+    /// A `Transfer-Encoding` was sent. Nothing here reads a chunked body, and
+    /// guessing at one would read the next request as data.
+    pub chunked: bool,
+}
+
+impl Head {
+    pub fn new(method: &str, target: &str, auth: Option<&str>) -> Head {
+        Head {
+            method: method.to_string(),
+            target: target.to_string(),
+            auth: auth.map(str::to_string),
+            content_type: None,
+            content_length: None,
+            chunked: false,
+        }
+    }
+}
+
+/// The only route that takes a body.
+const IMPORT_ROUTE: &str = "/api/import";
+
+/// Route one bodiless request. Kept for the read routes, which are most of
+/// the surface and most of the tests.
 pub fn dispatch(
     cfg: &Config,
     stats: StatsFn,
@@ -1145,13 +1219,25 @@ pub fn dispatch(
     target: &str,
     auth: Option<&str>,
 ) -> Response {
+    dispatch_request(cfg, stats, &Head::new(method, target, auth), &mut std::io::empty())
+}
+
+/// Route one parsed request. Split out from the connection loop so the whole
+/// surface is testable without a socket.
+pub fn dispatch_request(cfg: &Config, stats: StatsFn, head: &Head, body: &mut dyn Read) -> Response {
+    let method = head.method.as_str();
+    let target = head.target.as_str();
+    let auth = head.auth.as_deref();
     let (raw_path, raw_query) = match target.split_once('?') {
         Some((p, q)) => (p, q),
         None => (target, ""),
     };
     let query = Query::parse(raw_query);
 
-    if !matches!(method, "GET" | "HEAD") {
+    // POST exists for one route; everything else stays GET and HEAD, so a
+    // verb aimed at a read route is still refused before anything runs.
+    let posting = method == "POST";
+    if !matches!(method, "GET" | "HEAD" | "POST") {
         return text_response(405, "method not allowed\n").with_header("Allow: GET, HEAD".into());
     }
 
@@ -1169,6 +1255,9 @@ pub fn dispatch(
         // safe here despite being config-derived: every response carries
         // `Cache-Control: no-store`, so a base-path change is not stuck in
         // somebody's browser.
+        Base::Bare if posting => {
+            return text_response(405, "method not allowed\n").with_header("Allow: GET, HEAD".into());
+        }
         Base::Bare => {
             let loc = if raw_query.is_empty() {
                 format!("{}/", cfg.base_path)
@@ -1182,10 +1271,28 @@ pub fn dispatch(
         }
     };
 
+    if posting != (path == IMPORT_ROUTE) {
+        let allow = if path == IMPORT_ROUTE { "Allow: POST" } else { "Allow: GET, HEAD" };
+        return text_response(405, "method not allowed\n").with_header(allow.into());
+    }
+
     // Liveness is exempt: a probe must not need the secret, and it reveals only
     // that the process is up.
     if path == "/healthz" {
         return text_response(200, "ok\n");
+    }
+
+    // So is the page itself: its HTML, stylesheet and script are the same
+    // bytes in every deployment and hold no site data. Serving them without the
+    // secret is what lets the page ask for it when the URL does not carry it,
+    // and what lets a page opened with `?token=` load its assets at all (a
+    // browser resolves `app.css` against the page's path, not its query).
+    // Everything the page shows comes from `/api/*`, which stays behind it.
+    match path {
+        "/" | "/index.html" => return asset("text/html; charset=utf-8", INDEX_HTML),
+        "/app.css" => return asset("text/css; charset=utf-8", APP_CSS),
+        "/app.js" => return asset("text/javascript; charset=utf-8", APP_JS),
+        _ => {}
     }
 
     if let Some(want) = &cfg.token {
@@ -1197,23 +1304,149 @@ pub fn dispatch(
     }
 
     match path {
-        "/" | "/index.html" => asset("text/html; charset=utf-8", INDEX_HTML),
-        "/app.css" => asset("text/css; charset=utf-8", APP_CSS),
-        "/app.js" => asset("text/javascript; charset=utf-8", APP_JS),
-        "/api/stats" => Response {
-            status: 200,
-            content_type: "application/json; charset=utf-8",
-            body: stats(&cfg.shm_path, &cfg.data_dir).into_bytes(),
-            extra: Vec::new(),
-        },
+        "/api/stats" => response(
+            200,
+            "application/json; charset=utf-8",
+            stats(&cfg.shm_path, &cfg.data_dir).into_bytes(),
+        ),
         "/api/summary" => route_summary(&View::open(cfg)),
         "/api/roots" => unwrap_route(route_roots(&View::open(cfg))),
         "/api/node" => unwrap_route(route_node(&View::open(cfg), &query)),
         "/api/doc" => unwrap_route(route_doc(&View::open(cfg), &query)),
         "/api/list" => unwrap_route(route_list(&View::open(cfg), &query)),
         "/api/sizes" => unwrap_route(route_sizes(&View::open(cfg), &query)),
+        "/api/parts" => {
+            let view = View::open(cfg);
+            json_response(200, &transfer::parts_json(&cfg.transfer, view.seg.as_ref()))
+        }
+        "/api/export" => route_export(cfg, &query),
+        IMPORT_ROUTE => route_import(cfg, &query, head, body),
         _ => json_response(404, &json!({ "error": "not found", "path": path })),
     }
+}
+
+/// The selected parts as a `.tar.gz`, streamed as it is made.
+///
+/// A GET with the parts in the query, so a browser can be pointed at it and
+/// write the download straight to disk: an export can be far larger than a
+/// page should hold in memory. Everything that can be wrong with the request
+/// is found before the head goes out, so a HEAD (which the page sends first)
+/// answers for the GET.
+fn route_export(cfg: &Config, q: &Query) -> Response {
+    // Checked here as well as where the policy is built, as import is: an
+    // archive of the whole site is never served by a dashboard without a
+    // token, which a web page can reach through DNS rebinding.
+    if cfg.token.is_none() {
+        return json_response(
+            403,
+            &json!({ "error": "cannot export", "detail": "export requires QUANTA_DB_DASHBOARD_TOKEN" }),
+        );
+    }
+    let plan = match transfer::plan_export(&cfg.transfer, &q.get_all("part")) {
+        Ok(p) => p,
+        Err((status, detail)) => {
+            return json_response(status, &json!({ "error": "cannot export", "detail": detail }))
+        }
+    };
+    let name = transfer::export_filename(transfer::unix_now());
+    streamed("application/gzip", Box::new(move |w| transfer::write_export(&plan, w)))
+        .with_header(format!("Content-Disposition: attachment; filename=\"{name}\""))
+}
+
+/// Media types an archive upload may be labelled with.
+///
+/// Also what stops a cross-site form: a form can only send urlencoded,
+/// multipart or text/plain, and a script on another origin that sets one of
+/// these types is held to a CORS preflight this server never grants. The
+/// token is the real gate; this one costs nothing.
+const IMPORT_TYPES: [&str; 4] = [
+    "application/gzip",
+    "application/x-gzip",
+    "application/x-tar",
+    "application/octet-stream",
+];
+
+/// Apply an uploaded archive. The answer is a stream of JSON lines — progress,
+/// then one `done` or `error` line — because applying a large archive takes
+/// longer than a proxy waits for a silent connection, and because the page
+/// has something better to show than a spinner.
+fn route_import(cfg: &Config, q: &Query, head: &Head, body: &mut dyn Read) -> Response {
+    let refuse = |status: u16, detail: String| {
+        json_response(status, &json!({ "error": "cannot import", "detail": detail }))
+    };
+    let p = &cfg.transfer;
+    // Checked here as well as where the policy is built: whatever assembled
+    // this Config, a route that can rewrite `_users` does not run unguarded.
+    if p.import && cfg.token.is_none() {
+        return refuse(403, "import requires QUANTA_DB_DASHBOARD_TOKEN".into());
+    }
+    let spec = match transfer::plan_import(p, &q.get_all("part"), &q.get("mode").unwrap_or_default()) {
+        Ok(s) => s,
+        Err((status, detail)) => return refuse(status, detail),
+    };
+    if head.chunked {
+        return refuse(411, "send the archive with a Content-Length; chunked uploads are not accepted".into());
+    }
+    let Some(len) = head.content_length else {
+        return refuse(411, "Content-Length is required".into());
+    };
+    if len == 0 {
+        return refuse(400, "the upload is empty".into());
+    }
+    if len > p.max_bytes {
+        return refuse(
+            413,
+            format!(
+                "the archive is {} MiB; this dashboard accepts up to {} MiB \
+                 (QUANTA_DB_DASHBOARD_IMPORT_MAX_MB)",
+                len.div_ceil(1 << 20),
+                p.max_bytes >> 20
+            ),
+        );
+    }
+    let ct = head.content_type.as_deref().unwrap_or("");
+    let ct = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if !IMPORT_TYPES.contains(&ct.as_str()) {
+        return refuse(415, format!("send the archive as one of: {}", IMPORT_TYPES.join(", ")));
+    }
+    let Some(lock) = transfer::ImportLock::try_take() else {
+        return refuse(409, "another import is running; wait for it to finish".into());
+    };
+    let spool = match transfer::spool(body, len, &p.spool_dir) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return refuse(400, format!("the upload did not arrive whole: {e}"))
+        }
+        Err(e) => return refuse(500, format!("could not store the upload: {e}")),
+    };
+
+    // Owned copies: the stream outlives this call's borrows.
+    let policy = p.clone();
+    streamed(
+        "application/x-ndjson; charset=utf-8",
+        Box::new(move |w| {
+            let _lock = lock;
+            let _ = ndjson(w, &json!({ "phase": "received", "bytes": spool.len() }));
+            // A client that goes away mid-import does not stop it: an import
+            // abandoned halfway is worse than one finished unobserved.
+            let result = transfer::run_import(&policy, &spec, &spool, &mut |v| {
+                let _ = ndjson(w, &v);
+            });
+            match result {
+                Ok(v) => ndjson(w, &json!({ "phase": "done", "result": v })),
+                Err(v) => ndjson(w, &json!({ "phase": "error", "result": v })),
+            }
+        }),
+    )
+    // Tells an nginx ingress not to hold the progress lines back.
+    .with_header("X-Accel-Buffering: no".into())
+}
+
+fn ndjson(w: &mut dyn Write, v: &Value) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(v).unwrap_or_default();
+    line.push(b'\n');
+    w.write_all(&line)?;
+    w.flush()
 }
 
 fn unwrap_route(r: Result<Response, Response>) -> Response {
@@ -1223,37 +1456,42 @@ fn unwrap_route(r: Result<Response, Response>) -> Response {
     }
 }
 
-/// Read the request line and the one header we care about, discarding the rest.
+/// Read the request line and the headers we care about, leaving the reader at
+/// the first byte of the body.
 ///
 /// Returns `None` when the client sent nothing usable — a port scan, a TLS
-/// ClientHello, a dropped connection — none of which deserves a reply.
-fn read_request(stream: &TcpStream) -> Option<(String, String, Option<String>)> {
-    let mut r = BufReader::new(stream);
+/// ClientHello, a dropped connection, a header section that never ends —
+/// none of which deserves a reply.
+fn read_head<R: BufRead>(r: &mut R) -> Option<Head> {
     let mut line = String::new();
-    let mut take = (&mut r).take(MAX_LINE as u64);
-    take.read_line(&mut line).ok()?;
+    (&mut *r).take(MAX_LINE as u64).read_line(&mut line).ok()?;
     let mut parts = line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let target = parts.next()?.to_string();
+    let mut head = Head::new(parts.next()?, parts.next()?, None);
 
-    let mut auth = None;
     for _ in 0..MAX_HEADERS {
         let mut h = String::new();
-        let mut take = (&mut r).take(MAX_LINE as u64);
-        if take.read_line(&mut h).ok()? == 0 {
-            break;
+        if (&mut *r).take(MAX_LINE as u64).read_line(&mut h).ok()? == 0 {
+            return None;
         }
         let t = h.trim_end();
         if t.is_empty() {
-            break;
+            return Some(head);
         }
         if let Some((k, v)) = t.split_once(':') {
+            let v = v.trim();
             if k.eq_ignore_ascii_case("authorization") {
-                auth = Some(v.trim().to_string());
+                head.auth = Some(v.to_string());
+            } else if k.eq_ignore_ascii_case("content-type") {
+                head.content_type = Some(v.to_string());
+            } else if k.eq_ignore_ascii_case("content-length") {
+                head.content_length = Some(v.parse().ok()?);
+            } else if k.eq_ignore_ascii_case("transfer-encoding") {
+                head.chunked = true;
             }
         }
     }
-    Some((method, target, auth))
+    // Past MAX_HEADERS the rest would be read as the body.
+    None
 }
 
 /// Serve until killed.
@@ -1275,6 +1513,24 @@ pub fn serve(cfg: Config, stats: StatsFn) -> Result<(), String> {
             "qdbstat: dashboard is UNAUTHENTICATED (it serves node paths and document \
              content); set QUANTA_DB_DASHBOARD_TOKEN to require a shared secret"
         );
+    }
+    let t = &cfg.transfer;
+    match (&t.root, t.import) {
+        (None, _) => eprintln!("qdbstat: export and import are unavailable: no data root"),
+        (Some(root), true) => eprintln!(
+            "qdbstat: import is ON: an upload may rewrite {} (up to {} MiB); what it displaces \
+             goes to {}",
+            root.display(),
+            t.max_bytes >> 20,
+            t.trash.as_deref().unwrap_or(Path::new("?")).display()
+        ),
+        (Some(_), false) => eprintln!(
+            "qdbstat: import is off. {}",
+            t.import_off.as_deref().unwrap_or("")
+        ),
+    }
+    if t.root.is_some() && !t.export {
+        eprintln!("qdbstat: export is off. {}", t.export_off.as_deref().unwrap_or(""));
     }
 
     let cfg = Arc::new(cfg);
@@ -1305,10 +1561,14 @@ pub fn serve(cfg: Config, stats: StatsFn) -> Result<(), String> {
         let spawned = std::thread::Builder::new()
             .name("qdb-dash".into())
             .spawn(move || {
-                if let Some((method, target, auth)) = read_request(&stream) {
-                    let resp = dispatch(&cfg, stats, &method, &target, auth.as_deref());
-                    let _ = stream.write_all(&resp.encode(method == "HEAD"));
-                    let _ = stream.flush();
+                let mut reader = BufReader::new(&stream);
+                if let Some(head) = read_head(&mut reader) {
+                    let head_only = head.method == "HEAD";
+                    let resp = dispatch_request(&cfg, stats, &head, &mut reader);
+                    // Buffered because an export is written as tar headers
+                    // and gzip blocks, and each would otherwise be a syscall.
+                    let mut w = std::io::BufWriter::with_capacity(64 << 10, &stream);
+                    let _ = resp.write_to(&mut w, head_only);
                 }
                 inflight2.fetch_sub(1, Ordering::Relaxed);
             });
@@ -1482,6 +1742,7 @@ mod tests {
                 data_dir: dir.clone(),
                 token: token.map(str::to_string),
                 base_path: String::new(),
+                transfer: transfer::Policy::none(),
             },
             dir,
         }
@@ -1721,6 +1982,7 @@ mod tests {
                 data_dir: dir.clone(),
                 token: None,
                 base_path: String::new(),
+                transfer: transfer::Policy::none(),
             },
             dir,
         }
@@ -1792,6 +2054,7 @@ mod tests {
                 data_dir: dir.clone(),
                 token: None,
                 base_path: String::new(),
+                transfer: transfer::Policy::none(),
             },
             dir,
         };
@@ -1807,10 +2070,11 @@ mod tests {
     }
 
     #[test]
-    fn the_token_gates_every_route_but_liveness() {
+    fn the_token_gates_every_api_route() {
         let f = fixture("token", Some("s3cret"));
-        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/api/roots", None).status, 401);
-        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/", None).status, 401);
+        for route in ["/api/roots", "/api/summary", "/api/stats", "/api/parts", "/api/export?part=db"] {
+            assert_eq!(dispatch(&f.cfg, stub_stats, "GET", route, None).status, 401, "{route}");
+        }
         // A probe must not need the secret.
         assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/healthz", None).status, 200);
 
@@ -1827,6 +2091,28 @@ mod tests {
             401,
             "a prefix of the secret is not the secret"
         );
+    }
+
+    #[test]
+    fn the_page_loads_without_the_token_so_it_can_ask_for_it() {
+        let f = fixture("tokenpage", Some("s3cret"));
+        for (path, needle) in [("/", "app.js"), ("/index.html", "app.js"), ("/app.css", "--accent"), ("/app.js", "api/")] {
+            let r = dispatch(&f.cfg, stub_stats, "GET", path, None);
+            assert_eq!(r.status, 200, "{path}");
+            assert!(String::from_utf8(r.body).unwrap().contains(needle), "{path}");
+        }
+        // The page is the same bytes with or without the secret: it carries no
+        // site data, so serving it reveals nothing the source does not.
+        let with = dispatch(&f.cfg, stub_stats, "GET", "/?token=s3cret", None).body;
+        assert_eq!(with, dispatch(&f.cfg, stub_stats, "GET", "/", None).body);
+        // Served to anyone who reaches the port, so it must not tell them how
+        // the server is configured: no setting is named in it.
+        for asset in [INDEX_HTML, APP_CSS, APP_JS] {
+            assert!(!asset.contains("QUANTA_"), "a public page file names a setting");
+        }
+        // Nothing else rides on that exemption.
+        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/app.js/../api/roots", None).status, 401);
+        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/favicon.ico", None).status, 401);
     }
 
     #[test]
@@ -2008,6 +2294,7 @@ mod tests {
                 data_dir: dir.clone(),
                 token: None,
                 base_path: String::new(),
+                transfer: transfer::Policy::none(),
             },
             dir,
         };
@@ -2104,6 +2391,7 @@ mod tests {
                 data_dir: dir.clone(),
                 token: None,
                 base_path: String::new(),
+                transfer: transfer::Policy::none(),
             },
             dir,
         };
@@ -2242,5 +2530,191 @@ mod tests {
         assert!(head.contains("frame-ancestors 'none'"));
         assert!(head.contains("default-src 'none'"));
         assert!(head.contains("Cache-Control: no-store"));
+    }
+
+    // -- export / import routes ---------------------------------------------
+
+    /// A Fixture whose transfer policy points at a real directory tree.
+    fn transfer_fixture(tag: &str, token: Option<&str>, import: bool) -> (Fixture, PathBuf) {
+        let mut f = fixture(tag, token);
+        let root = f.dir.join("site");
+        let users = root.join("db/_users/alice");
+        std::fs::create_dir_all(&users).unwrap();
+        std::fs::write(users.join("data.json"), br#"{"name":"alice"}"#).unwrap();
+        std::fs::create_dir_all(root.join("db/pages/home")).unwrap();
+        std::fs::write(root.join("db/pages/home/data.json"), br#"{"title":"Home"}"#).unwrap();
+        let root = root.canonicalize().unwrap();
+        f.cfg.transfer = transfer::Policy {
+            root: Some(root.clone()),
+            link_root: Some(root.clone()),
+            export: true,
+            export_off: None,
+            import,
+            import_off: (!import).then(|| "off in this test".to_string()),
+            max_bytes: 16 << 20,
+            trash: Some(f.dir.join("trash")),
+            spool_dir: f.dir.clone(),
+        };
+        (f, root)
+    }
+
+    fn run_stream(r: Response) -> Vec<u8> {
+        let mut out = Vec::new();
+        r.write_to(&mut out, false).unwrap();
+        let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        out.split_off(split)
+    }
+
+    fn post(f: &Fixture, target: &str, ct: Option<&str>, body: &[u8]) -> Response {
+        let mut head = Head::new("POST", target, None);
+        head.content_type = ct.map(str::to_string);
+        head.content_length = Some(body.len() as u64);
+        dispatch_request(&f.cfg, stub_stats, &head, &mut &body[..])
+    }
+
+    #[test]
+    fn import_is_the_only_route_that_takes_a_post() {
+        let (f, _) = transfer_fixture("posts", Some("t"), true);
+        let r = post(&f, "/api/node?name=home&token=t", Some("application/gzip"), b"x");
+        assert_eq!(r.status, 405, "a read route stays read-only");
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/import?part=db&token=t", None);
+        assert_eq!(r.status, 405);
+        assert!(r.extra.iter().any(|h| h == "Allow: POST"));
+        let r = post(&f, "/api/import?part=db", Some("application/gzip"), b"x");
+        assert_eq!(r.status, 401, "the token gates the write route like every other");
+    }
+
+    #[test]
+    fn export_stays_off_without_the_token() {
+        // An archive is the whole site in one download. Without a token, any
+        // page the browser has open can reach a loopback dashboard by DNS
+        // rebinding, so export, like import, is never served without one --
+        // whatever the policy it was handed says.
+        let (f, _) = transfer_fixture("exportnotoken", None, false);
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db", None);
+        assert_eq!(r.status, 403);
+        assert!(r.stream.is_none(), "nothing is streamed");
+
+        let (mut f, _) = transfer_fixture("exportoff", Some("t"), false);
+        f.cfg.transfer.export = false;
+        f.cfg.transfer.export_off = Some("off in this test".into());
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db&token=t", None);
+        assert_eq!(r.status, 403);
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["detail"], "Export is off. off in this test");
+    }
+
+    #[test]
+    fn import_stays_off_without_the_policy_or_the_token() {
+        let (f, _) = transfer_fixture("importoff", None, false);
+        let r = post(&f, "/api/import?part=db", Some("application/gzip"), b"x");
+        assert_eq!(r.status, 403);
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["detail"], "Import is off. off in this test");
+
+        // A policy that says yes is still refused without a secret to check.
+        let (f, _) = transfer_fixture("notoken", None, true);
+        let r = post(&f, "/api/import?part=db", Some("application/gzip"), b"x");
+        assert_eq!(r.status, 403);
+    }
+
+    #[test]
+    fn an_upload_must_say_what_it_is_and_how_long() {
+        let (f, _) = transfer_fixture("uploadshape", Some("t"), true);
+        let r = post(&f, "/api/import?part=db&token=t", Some("multipart/form-data; boundary=x"), b"x");
+        assert_eq!(r.status, 415, "a cross-site form cannot label its body as an archive");
+        let mut head = Head::new("POST", "/api/import?part=db&token=t", None);
+        head.content_type = Some("application/gzip".into());
+        let r = dispatch_request(&f.cfg, stub_stats, &head, &mut &b"x"[..]);
+        assert_eq!(r.status, 411);
+        head.content_length = Some(1 << 30);
+        let r = dispatch_request(&f.cfg, stub_stats, &head, &mut &b"x"[..]);
+        assert_eq!(r.status, 413);
+        let r = post(&f, "/api/import?part=../etc&token=t", Some("application/gzip"), b"x");
+        assert_eq!(r.status, 400);
+    }
+
+    #[test]
+    fn the_parts_listing_names_what_the_root_holds() {
+        let (f, _) = transfer_fixture("partslist", None, false);
+        let (status, v) = get(&f, "/api/parts");
+        assert_eq!(status, 200);
+        assert_eq!(v["available"], true);
+        assert_eq!(v["indexed"], true, "the fixture's segment weighs the parts");
+        assert_eq!(v["groups"][0]["name"], "db");
+        assert_eq!(v["import"]["enabled"], false);
+        assert_eq!(v["import"]["reason"], "off in this test");
+
+        let f = fixture("partsnone", None);
+        let (_, v) = get(&f, "/api/parts");
+        assert_eq!(v["available"], false, "no root, nothing to offer");
+    }
+
+    #[test]
+    fn an_export_streams_and_a_head_answers_for_it() {
+        let (f, _) = transfer_fixture("exportroute", Some("t"), false);
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=nope&token=t", None);
+        assert_eq!(r.status, 404, "a missing part is found before the download starts");
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/../x&token=t", None);
+        assert_eq!(r.status, 400);
+
+        let r = dispatch(&f.cfg, stub_stats, "HEAD", "/api/export?part=db/_users&token=t", None);
+        assert_eq!(r.status, 200);
+        let head = String::from_utf8(r.encode(true)).unwrap();
+        assert!(head.contains("Content-Type: application/gzip"));
+        assert!(head.contains("attachment; filename=\"qdb-export-"));
+        assert!(!head.contains("Content-Length"), "a streamed body has no length to promise");
+
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/_users&part=db/pages&token=t", None);
+        let gz = run_stream(r);
+        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(&gz[..]));
+        let names: Vec<String> = ar
+            .entries()
+            .unwrap()
+            .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names[0], transfer::MANIFEST);
+        assert!(names.contains(&"db/_users/alice/data.json".to_string()));
+        assert!(names.contains(&"db/pages/home/data.json".to_string()));
+    }
+
+    #[test]
+    fn an_import_streams_its_progress_and_ends_with_the_result() {
+        let (f, root) = transfer_fixture("importroute", Some("t"), true);
+        let gz = run_stream(dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/_users&token=t", None));
+        std::fs::write(root.join("db/_users/alice/data.json"), b"{}").unwrap();
+
+        let r = post(&f, "/api/import?part=db/_users&mode=merge&token=t", Some("application/gzip"), &gz);
+        assert_eq!(r.status, 200);
+        assert!(r.extra.iter().any(|h| h == "X-Accel-Buffering: no"));
+        let body = String::from_utf8(run_stream(r)).unwrap();
+        let lines: Vec<Value> = body.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines[0]["phase"], "received");
+        let last = lines.last().unwrap();
+        assert_eq!(last["phase"], "done", "{body}");
+        assert_eq!(last["result"]["written"], 1);
+        assert_eq!(
+            std::fs::read_to_string(root.join("db/_users/alice/data.json")).unwrap(),
+            r#"{"name":"alice"}"#
+        );
+        assert!(transfer::ImportLock::try_take().is_some(), "the lock is released with the stream");
+    }
+
+    #[test]
+    fn the_request_head_keeps_what_a_body_needs() {
+        let raw = b"POST /api/import?part=db HTTP/1.1\r\nHost: x\r\nContent-Type: application/gzip\r\n\
+                    Content-Length: 4\r\nAuthorization: Bearer t\r\n\r\nBODY";
+        let mut r = BufReader::new(&raw[..]);
+        let h = read_head(&mut r).unwrap();
+        assert_eq!(h.method, "POST");
+        assert_eq!(h.content_length, Some(4));
+        assert_eq!(h.content_type.as_deref(), Some("application/gzip"));
+        assert_eq!(h.auth.as_deref(), Some("Bearer t"));
+        let mut rest = String::new();
+        r.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "BODY", "the reader is left at the first byte of the body");
+
+        let bad = b"POST / HTTP/1.1\r\nContent-Length: lots\r\n\r\n";
+        assert!(read_head(&mut BufReader::new(&bad[..])).is_none());
     }
 }
