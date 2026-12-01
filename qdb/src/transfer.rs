@@ -32,6 +32,15 @@
 //!     directory, as Quanta's own is: the legacy `find` fallback does not skip
 //!     dot-directories, so a trash folder inside the root would offer stale
 //!     copies of nodes to every name lookup that reached it.
+//!   * **A replace is previewed before it removes anything.** A preview run
+//!     checks the whole archive and lists what the replace would remove:
+//!     every path under the selected parts that the archive does not have, a
+//!     directory whole. The replace names that list's digest, is refused with
+//!     nothing changed if what it would remove is no longer exactly that, and
+//!     then removes that list and nothing more. A plain tar carries no
+//!     manifest saying which parts it was taken at, so for one assembled by
+//!     hand this list is the only warning that a directory it lacks is about
+//!     to go.
 //!   * Each file lands by temp file + rename in its own directory, so a reader
 //!     sees the old document or the new one, never half of one. The import as
 //!     a whole is not a transaction: it is a maintenance operation, and the
@@ -779,6 +788,28 @@ impl Mode {
 pub struct ImportSpec {
     pub parts: Vec<String>,
     pub mode: Mode,
+    /// Check the archive and report what the import would do; write nothing.
+    pub preview: bool,
+    /// For a replace: the `digest` its preview reported. The replace runs
+    /// only while what it would remove is still exactly what was shown.
+    pub expect: Option<String>,
+}
+
+/// Why a replace without a reviewed preview is refused.
+const UNREVIEWED: &str = "a replace removes whatever the archive lacks, so it runs only after a preview: \
+     send it once with preview=1 to see what it would remove, then again with expect=<the preview's digest>";
+
+impl ImportSpec {
+    /// Make this a preview, or the replace a preview was confirmed for. A
+    /// replace that is neither is refused here, before its upload is read.
+    pub fn staged(mut self, preview: bool, expect: Option<String>) -> Result<ImportSpec, (u16, String)> {
+        if self.mode == Mode::Replace && !preview && expect.is_none() {
+            return Err((400, UNREVIEWED.into()));
+        }
+        self.preview = preview;
+        self.expect = expect;
+        Ok(self)
+    }
 }
 
 /// Validate an import request against the policy and the disk. Nothing is
@@ -796,7 +827,7 @@ pub fn plan_import(p: &Policy, raw_parts: &[String], mode: &str) -> Result<Impor
     for part in &parts {
         check_part_on_disk(root, part).map_err(|e| (400, e))?;
     }
-    Ok(ImportSpec { parts, mode })
+    Ok(ImportSpec { parts, mode, preview: false, expect: None })
 }
 
 static IMPORT_BUSY: AtomicBool = AtomicBool::new(false);
@@ -1379,43 +1410,139 @@ impl Apply<'_> {
         Ok(())
     }
 
-    /// Replace mode: retire whatever under `part` the archive did not have.
-    fn prune(&mut self, part: &str, wanted: &HashSet<String>) -> io::Result<()> {
-        check_part_on_disk(self.root, part).map_err(io::Error::other)?;
-        let dir = self.root.join(part);
-        let md = if part.contains('/') { fs::symlink_metadata(&dir) } else { fs::metadata(&dir) };
-        match md {
-            Ok(m) if m.is_dir() => self.prune_dir(&dir, part, wanted),
-            _ => Ok(()),
-        }
-    }
-
-    fn prune_dir(&mut self, dir: &Path, rel: &str, wanted: &HashSet<String>) -> io::Result<()> {
-        let mut names: Vec<String> = Vec::new();
-        for e in fs::read_dir(dir)? {
-            // A name that is not UTF-8 can never have been in an archive, and
-            // a replace has no business guessing about it: left alone.
-            if let Ok(n) = e?.file_name().into_string() {
-                if !excluded(&n) {
-                    names.push(n);
-                }
-            }
-        }
-        names.sort();
-        for name in names {
-            let abs = dir.join(&name);
-            let r = format!("{rel}/{name}");
-            if !wanted.contains(&r) {
-                self.retire(&abs, &r)?;
+    /// Replace mode: retire one entry of the reviewed removal plan. Only what
+    /// the plan lists goes, so a node the site creates while the import runs
+    /// is not swept up with what the preview showed. One that has gone since
+    /// is simply not there to retire.
+    fn retire_planned(&mut self, rel: &str) -> io::Result<()> {
+        // The plan walked real directories down to this entry. A link swapped
+        // in on the way since would carry the move into whatever it points at.
+        let parent = rel.rsplit_once('/').map_or("", |(p, _)| p);
+        check_part_on_disk(self.root, parent).map_err(io::Error::other)?;
+        let live = self.root.join(rel);
+        match fs::symlink_metadata(&live) {
+            Ok(_) => {
+                self.retire(&live, rel)?;
                 self.n.removed += 1;
-                continue;
+                Ok(())
             }
-            if fs::symlink_metadata(&abs)?.is_dir() {
-                self.prune_dir(&abs, &r, wanted)?;
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Replace: what it removes
+// ---------------------------------------------------------------------------
+
+/// Removal entries a preview lists in full; past this it gives the count.
+const REMOVALS_SHOWN: usize = 500;
+
+/// One thing a replace would remove: the highest path under a part that the
+/// archive does not have. A directory goes whole, with everything below it.
+struct Removal {
+    rel: String,
+    kind: &'static str,
+    /// Files and links at or below it, dot-names included: they go with it.
+    files: u64,
+    bytes: u64,
+}
+
+/// Everything a replace of `parts` would remove, given what the archive has.
+/// Read-only, and computed before the first write, so a preview and the
+/// replace it confirms are measured the same way.
+fn plan_removals(root: &Path, parts: &[String], wanted: &HashSet<String>) -> Result<Vec<Removal>, String> {
+    let mut out = Vec::new();
+    for part in parts {
+        check_part_on_disk(root, part)?;
+        let dir = root.join(part);
+        let md = if part.contains('/') { fs::symlink_metadata(&dir) } else { fs::metadata(&dir) };
+        if md.is_ok_and(|m| m.is_dir()) {
+            removals_in(&dir, part, wanted, &mut out).map_err(|e| format!("{part}: {e}"))?;
+        }
+    }
+    Ok(out)
+}
+
+fn removals_in(dir: &Path, rel: &str, wanted: &HashSet<String>, out: &mut Vec<Removal>) -> io::Result<()> {
+    let mut names: Vec<String> = Vec::new();
+    for e in fs::read_dir(dir)? {
+        // A name that is not UTF-8 can never have been in an archive, and
+        // a replace has no business guessing about it: left alone. So are
+        // the names the daemon never indexes.
+        if let Ok(n) = e?.file_name().into_string() {
+            if !excluded(&n) {
+                names.push(n);
             }
         }
-        Ok(())
     }
+    names.sort();
+    for name in names {
+        let abs = dir.join(&name);
+        let r = format!("{rel}/{name}");
+        let md = match fs::symlink_metadata(&abs) {
+            Ok(m) => m,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        if !wanted.contains(&r) {
+            let ft = md.file_type();
+            let kind = if ft.is_symlink() { "link" } else if ft.is_dir() { "dir" } else { "file" };
+            let (files, bytes) = if ft.is_dir() { weigh_tree(&abs) } else { (1, md.len()) };
+            out.push(Removal { rel: r, kind, files, bytes });
+        } else if md.is_dir() {
+            removals_in(&abs, &r, wanted, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Files and bytes below `dir`, without following links. Best effort: what
+/// cannot be read is not counted, the same way on every pass.
+fn weigh_tree(dir: &Path) -> (u64, u64) {
+    let (mut files, mut bytes) = (0, 0);
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let Ok(md) = e.path().symlink_metadata() else { continue };
+            if md.is_dir() {
+                stack.push(e.path());
+            } else {
+                files += 1;
+                bytes += md.len();
+            }
+        }
+    }
+    (files, bytes)
+}
+
+/// Names one removal set: the parts and every entry with its weight, so an
+/// entry added, gone, or grown since a preview gives a different digest.
+/// FNV-1a, because it only has to notice a change and must come out the same
+/// in the run that previewed and the run that confirms.
+fn removal_digest(parts: &[String], removals: &[Removal]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for p in parts {
+        eat(p.as_bytes());
+        eat(&[0]);
+    }
+    eat(&[1]);
+    for r in removals {
+        eat(r.rel.as_bytes());
+        eat(&[0]);
+        eat(r.kind.as_bytes());
+        eat(&r.files.to_le_bytes());
+        eat(&r.bytes.to_le_bytes());
+    }
+    format!("{h:016x}")
 }
 
 /// What pass one learned.
@@ -1499,6 +1626,56 @@ pub fn run_import(p: &Policy, spec: &ImportSpec, spool: &Spool, emit: &mut dyn F
         check_part_on_disk(root, part).map_err(|e| fail(format!("{e}. Nothing was changed.")))?;
     }
 
+    // What a replace removes is worked out here, before the first write, and
+    // it is exactly what the prune at the end retires. A preview stops here
+    // and reports it; a replace goes on only if it is still what was shown.
+    let removals = if spec.mode == Mode::Replace {
+        plan_removals(root, &spec.parts, &scan.wanted).map_err(|e| fail(format!("{e}. Nothing was changed.")))?
+    } else {
+        Vec::new()
+    };
+    let digest = removal_digest(&spec.parts, &removals);
+    if spec.preview {
+        return Ok(json!({
+            "preview": true,
+            "mode": spec.mode.label(),
+            "parts": spec.parts,
+            "entries": scan.total,
+            "bytes": scan.bytes,
+            "removals": removals.iter().take(REMOVALS_SHOWN).map(|r| json!({
+                "path": r.rel,
+                "kind": r.kind,
+                "files": r.files,
+                "bytes": r.bytes,
+            })).collect::<Vec<_>>(),
+            "removals_total": removals.len(),
+            "removed_files": removals.iter().map(|r| r.files).sum::<u64>(),
+            "removed_bytes": removals.iter().map(|r| r.bytes).sum::<u64>(),
+            "digest": digest,
+            "skipped": scan.skipped,
+            "skipped_total": scan.skipped_total,
+            "manifest": scan.manifest.as_ref().map(|m| json!({
+                "created": m.get("created"),
+                "parts": m.get("parts"),
+            })),
+            "ms": started.elapsed().as_millis() as u64,
+        }));
+    }
+    if spec.mode == Mode::Replace {
+        match spec.expect.as_deref() {
+            None => return Err(fail(format!("{UNREVIEWED}. Nothing was changed."))),
+            Some(seen) if seen != digest => {
+                return Err(fail(format!(
+                    "what this replace would remove has changed since it was previewed (it would now remove {} {}). \
+                     Nothing was changed. Preview it again.",
+                    removals.len(),
+                    if removals.len() == 1 { "entry" } else { "entries" }
+                )))
+            }
+            Some(_) => {}
+        }
+    }
+
     // ---- pass two: apply --------------------------------------------------
     let mut ap = Apply {
         root,
@@ -1544,9 +1721,9 @@ pub fn run_import(p: &Policy, spec: &ImportSpec, spool: &Spool, emit: &mut dyn F
 
     let res = res.and_then(|()| {
         if spec.mode == Mode::Replace {
-            emit(json!({ "phase": "prune", "done": 0, "total": spec.parts.len() }));
-            for part in &spec.parts {
-                ap.prune(part, &scan.wanted).map_err(|e| format!("{part}: {e}"))?;
+            emit(json!({ "phase": "prune", "done": 0, "total": removals.len() }));
+            for r in &removals {
+                ap.retire_planned(&r.rel).map_err(|e| format!("{}: {e}", r.rel))?;
             }
         }
         Ok(())
@@ -1754,11 +1931,31 @@ mod tests {
         out
     }
 
-    fn import(p: &Policy, bytes: &[u8], parts: &[&str], mode: &str) -> Result<Value, Value> {
+    fn run(p: &Policy, bytes: &[u8], parts: &[&str], mode: &str, preview: bool, expect: Option<&str>) -> Result<Value, Value> {
         let parts: Vec<String> = parts.iter().map(|s| s.to_string()).collect();
-        let spec = plan_import(p, &parts, mode).unwrap_or_else(|e| panic!("{e:?}"));
+        let spec = plan_import(p, &parts, mode)
+            .and_then(|s| s.staged(preview, expect.map(str::to_string)))
+            .unwrap_or_else(|e| panic!("{e:?}"));
         let sp = spool(&mut &bytes[..], bytes.len() as u64, &p.spool_dir).unwrap();
         run_import(p, &spec, &sp, &mut |_| {})
+    }
+
+    fn preview(p: &Policy, bytes: &[u8], parts: &[&str], mode: &str) -> Result<Value, Value> {
+        run(p, bytes, parts, mode, true, None)
+    }
+
+    /// An import as the page runs it: a replace is previewed, then confirmed
+    /// with the preview's digest.
+    fn import(p: &Policy, bytes: &[u8], parts: &[&str], mode: &str) -> Result<Value, Value> {
+        if mode != "replace" {
+            return run(p, bytes, parts, mode, false, None);
+        }
+        let seen = preview(p, bytes, parts, mode)?;
+        run(p, bytes, parts, mode, false, seen["digest"].as_str())
+    }
+
+    fn trash_is_empty(trash: &Path) -> bool {
+        trash.read_dir().map(|mut d| d.next().is_none()).unwrap_or(true)
     }
 
     fn names(bytes: &[u8]) -> Vec<String> {
@@ -1916,6 +2113,116 @@ mod tests {
         assert_eq!(r["removed"], 1);
         let trash = PathBuf::from(r["trash"].as_str().unwrap());
         assert!(trash.join("db/_users/carol/data.json").exists());
+    }
+
+    #[test]
+    fn a_replace_preview_lists_what_it_would_remove_and_writes_nothing() {
+        let t = Tmp::new("preview");
+        let root = t.0.join("site");
+        site(&root);
+        let trash = t.0.join("trash");
+        let p = policy(&root, &trash);
+        let bytes = export(&p, &["db/_users"]);
+        put(&root.join("db/_users/carol/data.json"), r#"{"name":"carol"}"#);
+        put(&root.join("db/_users/carol/avatar.png"), "PNG!");
+        put(&root.join("db/_users/alice/draft.json"), "{}");
+        put(&root.join("db/_users/alice/data.json"), r#"{"name":"alice","changed":1}"#);
+
+        let v = preview(&p, &bytes, &["db/_users"], "replace").unwrap();
+        assert_eq!(v["preview"], true);
+        let listed: Vec<(&str, &str, u64)> = v["removals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["path"].as_str().unwrap(), r["kind"].as_str().unwrap(), r["files"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(
+            listed,
+            vec![("db/_users/alice/draft.json", "file", 1), ("db/_users/carol", "dir", 2)],
+            "the highest path the archive lacks, a directory whole"
+        );
+        assert_eq!(v["removals_total"], 2);
+        assert_eq!(v["removed_files"], 3);
+        assert_eq!(v["removed_bytes"], (r#"{"name":"carol"}"#.len() + "PNG!".len() + "{}".len()) as u64);
+        assert!(root.join("db/_users/carol/data.json").exists(), "a preview removes nothing");
+        assert_eq!(
+            fs::read_to_string(root.join("db/_users/alice/data.json")).unwrap(),
+            r#"{"name":"alice","changed":1}"#,
+            "and overwrites nothing"
+        );
+        assert!(trash_is_empty(&trash));
+
+        // Confirmed with its digest, the replace removes exactly that.
+        let r = run(&p, &bytes, &["db/_users"], "replace", false, v["digest"].as_str()).unwrap();
+        assert_eq!(r["removed"], 2);
+        assert!(!root.join("db/_users/carol").exists());
+        assert!(!root.join("db/_users/alice/draft.json").exists());
+        assert!(root.join("db/_users/bob/data.json").exists());
+    }
+
+    #[test]
+    fn a_replace_runs_only_as_previewed() {
+        let t = Tmp::new("unreviewed");
+        let root = t.0.join("site");
+        site(&root);
+        let trash = t.0.join("trash");
+        let p = policy(&root, &trash);
+        let bytes = export(&p, &["db/_users"]);
+        put(&root.join("db/_users/carol/data.json"), "{}");
+
+        // Refused when the request is staged, before its upload is read...
+        let spec = plan_import(&p, &["db/_users".into()], "replace").unwrap();
+        assert_eq!(spec.staged(false, None).err().map(|e| e.0), Some(400));
+        // ...and by the run itself, whatever assembled the spec.
+        let spec = plan_import(&p, &["db/_users".into()], "replace").unwrap();
+        let sp = spool(&mut &bytes[..], bytes.len() as u64, &p.spool_dir).unwrap();
+        let e = run_import(&p, &spec, &sp, &mut |_| {}).unwrap_err();
+        assert!(e["detail"].as_str().unwrap().contains("only after a preview"), "{e}");
+
+        // Previewed, then the tree changes: an entry appears that the preview
+        // never showed...
+        let seen = preview(&p, &bytes, &["db/_users"], "replace").unwrap();
+        put(&root.join("db/_users/dave/data.json"), "{}");
+        let e = run(&p, &bytes, &["db/_users"], "replace", false, seen["digest"].as_str()).unwrap_err();
+        assert!(e["detail"].as_str().unwrap().contains("changed since it was previewed"), "{e}");
+        // ...or one it showed grows.
+        fs::remove_dir_all(root.join("db/_users/dave")).unwrap();
+        put(&root.join("db/_users/carol/data.json"), r#"{"grown":true}"#);
+        assert!(run(&p, &bytes, &["db/_users"], "replace", false, seen["digest"].as_str()).is_err());
+        assert!(root.join("db/_users/carol/data.json").exists(), "nothing was removed");
+        assert!(trash_is_empty(&trash), "nothing was displaced");
+
+        // A merge removes nothing and needs no preview.
+        import(&p, &bytes, &["db/_users"], "merge").unwrap();
+        assert!(root.join("db/_users/carol/data.json").exists());
+    }
+
+    #[test]
+    fn a_plain_tar_replacing_a_whole_part_shows_every_member_it_lacks() {
+        // Assembled by hand: no manifest to say what it was taken at, a loose
+        // file at the top of db (so only db itself can carry it), and only
+        // some of db's members.
+        let t = Tmp::new("handmade");
+        let root = t.0.join("site");
+        site(&root);
+        let trash = t.0.join("trash");
+        let p = policy(&root, &trash);
+        let mut tb = tar::Builder::new(Vec::new());
+        for (path, body) in [("db/test.txt", &b"test"[..]), ("db/pages/home/data.json", &br#"{"title":"Home"}"#[..])] {
+            let mut h = gnu_header(tar::EntryType::Regular, 0o644, 0, body.len() as u64);
+            tb.append_data(&mut h, path, body).unwrap();
+        }
+        let bytes = tb.into_inner().unwrap();
+
+        let v = preview(&p, &bytes, &["db"], "replace").unwrap();
+        let listed: Vec<&str> = v["removals"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap()).collect();
+        assert_eq!(
+            listed,
+            vec!["db/_users", "db/cats", "db/items", "db/pages/assets", "db/pages/home/data_it.json"]
+        );
+        assert!(root.join("db/_users/alice/data.json").exists(), "shown, not yet removed");
+        assert!(!root.join("db/test.txt").exists(), "nor anything written");
+        assert!(trash_is_empty(&trash));
     }
 
     #[test]
