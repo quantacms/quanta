@@ -41,6 +41,10 @@ mod shm;
 mod image;
 #[path = "../dashboard.rs"]
 mod dashboard;
+// Export/import for the dashboard: the one part of it that reads the data
+// root's files rather than the segment, and the one part that can write.
+#[path = "../transfer.rs"]
+mod transfer;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -74,6 +78,14 @@ OPTIONS:
                            (default: none, or $QUANTA_DB_DASHBOARD_BASE_PATH).
                            Set it when an ingress routes a sub-path here: the
                            request arrives with the prefix still on it.
+        --allow-import     Let the dashboard apply uploaded archives to the
+                           data root (default: off, or
+                           $QUANTA_DB_DASHBOARD_IMPORT=on). Takes effect only
+                           with $QUANTA_DB_DASHBOARD_TOKEN set. Uploads are
+                           capped by $QUANTA_DB_DASHBOARD_IMPORT_MAX_MB
+                           (default 2048, uncompressed); what an import
+                           overwrites or removes goes to $QUANTA_DB_TRASHBIN_DIR
+                           (default: the per-root derived dir).
         --exit-code        Exit by verdict instead of always 0:
                            0 healthy, 1 degraded, 2 fallback, 3 no metrics.
         --no-color         Disable ANSI color (also auto-off when piped or
@@ -97,6 +109,7 @@ struct Args {
     listen: Option<String>,
     dashboard: Option<String>,
     base_path: String,
+    allow_import: bool,
     exit_code: bool,
     no_color: bool,
 }
@@ -113,6 +126,9 @@ fn parse_args() -> Result<Args, String> {
         listen: None,
         dashboard: None,
         base_path: std::env::var("QUANTA_DB_DASHBOARD_BASE_PATH").unwrap_or_default(),
+        allow_import: std::env::var("QUANTA_DB_DASHBOARD_IMPORT")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+            .unwrap_or(false),
         exit_code: false,
         no_color: false,
     };
@@ -175,6 +191,7 @@ fn parse_args() -> Result<Args, String> {
                 a.dashboard = Some(addr);
             }
             "--base-path" => a.base_path = next("--base-path", &mut i)?,
+            "--allow-import" => a.allow_import = true,
             "--exit-code" => a.exit_code = true,
             "--no-color" => a.no_color = true,
             "-h" | "--help" => {
@@ -1653,6 +1670,60 @@ fn exit_code(health: Health) -> i32 {
     }
 }
 
+/// What the dashboard may export from and import into.
+///
+/// Import needs three things, and each missing one is named back to the
+/// operator rather than silently leaving the button grey: the opt-in, the
+/// shared secret, and a root to write to. The secret is not optional here
+/// the way it is for reading: a route that can rewrite `_users` is an account
+/// takeover for anything that reaches it — which, without a secret, includes
+/// any web page open in the operator's browser, through DNS rebinding against
+/// a loopback port-forward.
+fn transfer_policy(a: &Args, has_token: bool) -> transfer::Policy {
+    let root = a.root.as_ref().and_then(|r| r.canonicalize().ok());
+    // The configured spelling, kept for link targets (see `Policy::link_root`).
+    // Only an absolute one: a relative root would make relative "absolute" links.
+    let link_root = a.root.clone().filter(|r| r.is_absolute() && root.is_some());
+    let trash = std::env::var_os("QUANTA_DB_TRASHBIN_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            root.as_ref()
+                .and_then(|r| paths::derive_base(r).ok())
+                .map(|b| b.join("trashbin"))
+        });
+    let max_mb = std::env::var("QUANTA_DB_DASHBOARD_IMPORT_MAX_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(transfer::DEFAULT_IMPORT_MAX_MB);
+    // Each reason is a sentence of its own: the startup log, the page and the
+    // refusal of an upload all show it after saying that import is off.
+    let off = if !a.allow_import {
+        Some("Start the dashboard with QUANTA_DB_DASHBOARD_IMPORT=on (or --allow-import) to enable it.")
+    } else if !has_token {
+        Some(
+            "It also needs QUANTA_DB_DASHBOARD_TOKEN: a route that can rewrite the database is never \
+             served without the shared secret.",
+        )
+    } else if root.is_none() {
+        Some("It needs the data root (--root or QUANTA_DB_ROOT).")
+    } else if trash.is_none() {
+        Some("It needs a trash bin for what an import displaces (QUANTA_DB_TRASHBIN_DIR).")
+    } else {
+        None
+    };
+    transfer::Policy {
+        root,
+        link_root,
+        import: off.is_none(),
+        import_off: off.map(str::to_string),
+        max_bytes: max_mb.saturating_mul(1 << 20),
+        trash,
+        spool_dir: std::env::temp_dir(),
+    }
+}
+
 /// `/api/stats` for the dashboard: the same object `--json` prints.
 ///
 /// The dashboard does not build this itself because the snapshot is assembled
@@ -1693,15 +1764,18 @@ fn main() {
         return;
     }
 
-    if let Some(addr) = args.dashboard {
+    if let Some(addr) = args.dashboard.clone() {
+        let token = std::env::var("QUANTA_DB_DASHBOARD_TOKEN")
+            .ok()
+            .filter(|v| !v.is_empty());
+        let transfer = transfer_policy(&args, token.is_some());
         let cfg = dashboard::Config {
             addr,
             shm_path,
             data_dir,
-            token: std::env::var("QUANTA_DB_DASHBOARD_TOKEN")
-                .ok()
-                .filter(|v| !v.is_empty()),
+            token,
             base_path: dashboard::normalize_base(&args.base_path),
+            transfer,
         };
         if let Err(e) = dashboard::serve(cfg, dashboard_stats) {
             eprintln!("qdbstat: {e}");

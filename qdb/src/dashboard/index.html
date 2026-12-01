@@ -10,6 +10,7 @@
     <a href="#/files" data-view="files">Files</a>
     <a href="#/sizes" data-view="sizes">Size</a>
     <a href="#/stats" data-view="stats">Stats</a>
+    <a href="#/transfer" data-view="transfer">Export / Import</a>
   </nav>
   <div id="status" class="status">
     <span class="pill" id="verdict">connecting</span>
@@ -57,6 +58,16 @@
 
 <main id="stats-view" hidden>
   <div id="stats" class="scroll"></div>
+</main>
+
+<!-- Export / import. Unlike the views above this one works on the FILES under
+     the data root, not the segment: an archive is a backup, and the files are
+     the source of truth. Both cards are built by app.js. -->
+<main id="transfer-view" hidden>
+  <div class="xfer scroll">
+    <section class="card" id="export-card" aria-labelledby="export-title"></section>
+    <section class="card" id="import-card" aria-labelledby="import-title"></section>
+  </div>
 </main>
 
 <script src="app.js"></script>

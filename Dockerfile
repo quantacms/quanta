@@ -367,12 +367,14 @@ COPY --link --from=qdb-builder /out/quanta_db.so /usr/local/lib/php/extensions/q
 # binary serves those counters as Prometheus /metrics with --listen; supervisord
 # runs it that way when QUANTA_DB_METRICS_LISTEN is set (docker/qdbstat-exporter.sh).
 #
-# It also serves a read-only web browser for the indexed files with --dashboard,
-# started by supervisord when QUANTA_DB_DASHBOARD_LISTEN is set
+# It also serves a web browser for the indexed files with --dashboard, started
+# by supervisord when QUANTA_DB_DASHBOARD_LISTEN is set
 # (docker/qdbstat-dashboard.sh). That one carries node paths and document
 # content rather than counters, so it binds loopback unless told otherwise and
-# takes an optional QUANTA_DB_DASHBOARD_TOKEN. Neither port is EXPOSEd: this
-# image is a base for deployments that never asked to open one.
+# takes an optional QUANTA_DB_DASHBOARD_TOKEN. It exports parts of the site, and
+# imports them only with QUANTA_DB_DASHBOARD_IMPORT=on plus the token. Neither
+# port is EXPOSEd: this image is a base for deployments that never asked to
+# open one.
 #
 # qdbd: the qdb daemon. Loads the whole node tree into a shared-memory
 # segment at boot, keeps it authoritative via inotify + periodic reconcile, and

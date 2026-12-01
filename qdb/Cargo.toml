@@ -27,6 +27,11 @@ ext-php-rs = "0.15"
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
 inotify = { version = "0.11", default-features = false }
+# The dashboard's export/import archive: a plain .tar.gz, so a backup taken
+# there is also readable with nothing but `tar`. No xattr support -- node
+# trees carry none, and it would pull in a platform layer for nothing.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
 
 [profile.release]
 lto = true

@@ -129,7 +129,7 @@ one — `rate(quanta_db_served_total{source="fallback"}[5m])` can.
 
 ### Web dashboard
 
-`--dashboard` serves a read-only browser for **what the index actually holds**:
+`--dashboard` serves a browser for **what the index actually holds**:
 the node tree, each node's father, children and inlinks, and the document files
 themselves. Where `qdbstat` and `/metrics` answer "is the index healthy",
 this answers "what is in it" — which node is missing, which document failed to
@@ -150,8 +150,11 @@ serving changes when it is on.
 | | |
 |---|---|
 | `QUANTA_DB_DASHBOARD_LISTEN` | `host:port` to serve on. Unset (or `off`/`0`/`false`) means the dashboard does not start |
-| `QUANTA_DB_DASHBOARD_TOKEN` | Optional shared secret. When set, every route but `/healthz` requires `Authorization: Bearer <token>` or `?token=<token>` |
+| `QUANTA_DB_DASHBOARD_TOKEN` | Optional shared secret. When set, every `/api/*` route requires `Authorization: Bearer <token>` or `?token=<token>`. The page itself loads without it and asks for the token when the URL does not carry one |
 | `QUANTA_DB_DASHBOARD_BASE_PATH` | URL prefix it is served under, e.g. `/qdb`. Empty (default) means the root |
+| `QUANTA_DB_DASHBOARD_IMPORT` | `on` (or `--allow-import`) turns on import, the one route that writes. Needs the token too |
+| `QUANTA_DB_DASHBOARD_IMPORT_MAX_MB` | Largest archive an import accepts, counted as what it expands to. Default `2048` |
+| `QUANTA_DB_TRASHBIN_DIR` | Where an import moves what it overwrites or removes. The Docker wrapper takes it from `quanta_db.trashbin_dir` |
 
 **Serving it under a sub-path.** An ingress that routes `/qdb` to a backend does
 *not* strip that path — the request arrives spelled `/qdb/api/node` — so tell the
@@ -168,9 +171,9 @@ against the directory of the current URL — without the trailing slash they wou
 resolve outside the prefix), and nothing outside it is served. That keeps the
 ingress plain: one path, one backend, no per-controller annotations.
 
-Three views: **Files** (the node tree and every document), **Size** (what each
-subtree weighs, as a treemap you can drill into) and **Stats** (the counters
-`qdbstat` prints, in HTML).
+Four views: **Files** (the node tree and every document), **Size** (what each
+subtree weighs, as a treemap you can drill into), **Stats** (the counters
+`qdbstat` prints, in HTML) and **Export / Import** (below).
 
 The Size view answers "what is heavy, and where" with two metrics that routinely
 disagree. *Documents on disk* sums each node's `data*.json`; *segment footprint*
@@ -181,7 +184,8 @@ node pays a record; one un-imaged 2 MB document is the reverse. The second
 metric is the one to open when sizing `/dev/shm`: nothing else in the tooling
 attributes segment bytes to a *subtree*.
 
-**Everything it shows comes from the shared-memory segment, never from disk.**
+**Everything it shows comes from the shared-memory segment, never from disk**
+(export and import, which work on the files, are the exception).
 That is what makes it worth opening during an incident: it shows what a PHP
 worker would be served, so a node that is on disk but not in the answer is the
 finding, not a rendering bug. A document the daemon imaged is walked back into
@@ -191,6 +195,39 @@ rather than being fetched from the file.
 It reads the segment even with `quanta_db.metrics=off` — with no arena to name
 the active epoch it takes the highest one in the segment directory — so it still
 works on a box where no PHP worker has run.
+
+#### Export and import
+
+The Export / Import view moves parts of the data root between sites as a plain
+`.tar.gz` that `tar` itself can read. Parts are picked from a two-level tree,
+with a select-all: the root's directories (`db`, `_tpl`, …) and, under each,
+its subdirectories (`db/_users`, `db/_translations`, …). A whole group also
+carries the files directly inside it.
+
+- **Export** reads the files on disk, not the segment: an archive is a backup,
+  so payload files and links travel too. Dot-prefixed names and `_modules`
+  never do. A container link that points inside the root is written relative
+  and made absolute again under the importing site's root, so an archive holds
+  no deployment path. The archive leads with a manifest (`.qdb-export.json`)
+  naming the parts it was taken at.
+- **Import** is off unless `QUANTA_DB_DASHBOARD_IMPORT=on` *and* a token are
+  set. The page reads the archive's manifest in the browser and offers its
+  parts before anything is uploaded. The server spools the upload and reads it
+  twice. The first pass writes nothing: a path that climbs out of the root, a
+  damaged or truncated archive, or a selected part the archive lacks refuses
+  the whole import. The second applies it, each file by temp file and rename.
+  - *Merge* adds and overwrites; nothing else changes.
+  - *Replace* makes each selected part exactly the archive's copy, removing
+    what it lacks. It is refused for a part wider than the archive was
+    exported at, so an export of `db/_users` can never replace all of `db`.
+  - Whatever an import overwrites or removes goes to the trash bin under
+    `<unix ts>-import/`, never deleted. The daemon picks the changes up through
+    inotify like any other write.
+
+An upload is the raw archive as the request body, so a reverse proxy in front
+of the dashboard has to allow a body that size (nginx: `client_max_body_size`).
+Progress comes back as JSON lines while the import runs, so a long one does
+not sit behind a silent connection.
 
 Exposure is the one thing to decide deliberately. `/metrics` carries counters,
 sizes and epochs; this carries **node paths and document bodies**, i.e. the
@@ -202,9 +239,19 @@ kubectl port-forward <pod> 9110:9110   # with QUANTA_DB_DASHBOARD_LISTEN=127.0.0
 ```
 
 Set `QUANTA_DB_DASHBOARD_TOKEN` for anything wider — a bind address is not
-access control. The dashboard is read-only by construction (a `PROT_READ`
-mapping, no mutating route, and a node name from the URL is only ever a hash
-key, never a path), so the risk it carries is disclosure, not damage.
+access control. Only the page's own HTML, stylesheet and script (the same bytes
+in every deployment, naming no setting) and `/healthz` are served without it;
+the page asks for the token, checks it against the server, and keeps it for the
+tab, or for the browser if asked. It then sends it as an `Authorization`
+header, so it stays out of URLs and access logs, except on an export download,
+which is a plain link. Without import the dashboard is read-only by construction (a
+`PROT_READ` mapping, no mutating route, and a node name from the URL is only
+ever a hash key, never a path), so the risk it carries is disclosure, not
+damage. Import changes that, hence its two switches: the opt-in, and the token,
+which the write route checks again itself. A part name from the URL does reach
+the filesystem there, so it is checked component by component (no `..`, no
+dot-names, no `_modules`), and the upload has to declare a gzip or tar content
+type, which no cross-site form can send.
 
 ## Build & test (Docker)
 
