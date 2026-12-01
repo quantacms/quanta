@@ -1713,7 +1713,21 @@ fn transfer_policy(a: &Args, has_token: bool) -> transfer::Policy {
     } else {
         None
     };
+    // An archive is the whole site in one download, payload files and
+    // templates included. A dashboard with no token on loopback can be read
+    // by any web page open in the same browser, through DNS rebinding, so
+    // export takes the token as import does.
+    let export_off = if !has_token {
+        Some(
+            "It needs QUANTA_DB_DASHBOARD_TOKEN: an archive is the whole site in one download, and \
+             without a token any web page open in the same browser could fetch it.",
+        )
+    } else {
+        None
+    };
     transfer::Policy {
+        export: export_off.is_none(),
+        export_off: export_off.map(str::to_string),
         root,
         link_root,
         import: off.is_none(),

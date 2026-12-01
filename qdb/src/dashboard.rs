@@ -1333,6 +1333,15 @@ pub fn dispatch_request(cfg: &Config, stats: StatsFn, head: &Head, body: &mut dy
 /// is found before the head goes out, so a HEAD (which the page sends first)
 /// answers for the GET.
 fn route_export(cfg: &Config, q: &Query) -> Response {
+    // Checked here as well as where the policy is built, as import is: an
+    // archive of the whole site is never served by a dashboard without a
+    // token, which a web page can reach through DNS rebinding.
+    if cfg.token.is_none() {
+        return json_response(
+            403,
+            &json!({ "error": "cannot export", "detail": "export requires QUANTA_DB_DASHBOARD_TOKEN" }),
+        );
+    }
     let plan = match transfer::plan_export(&cfg.transfer, &q.get_all("part")) {
         Ok(p) => p,
         Err((status, detail)) => {
@@ -1519,6 +1528,9 @@ pub fn serve(cfg: Config, stats: StatsFn) -> Result<(), String> {
             "qdbstat: import is off. {}",
             t.import_off.as_deref().unwrap_or("")
         ),
+    }
+    if t.root.is_some() && !t.export {
+        eprintln!("qdbstat: export is off. {}", t.export_off.as_deref().unwrap_or(""));
     }
 
     let cfg = Arc::new(cfg);
@@ -2535,6 +2547,8 @@ mod tests {
         f.cfg.transfer = transfer::Policy {
             root: Some(root.clone()),
             link_root: Some(root.clone()),
+            export: true,
+            export_off: None,
             import,
             import_off: (!import).then(|| "off in this test".to_string()),
             max_bytes: 16 << 20,
@@ -2568,6 +2582,26 @@ mod tests {
         assert!(r.extra.iter().any(|h| h == "Allow: POST"));
         let r = post(&f, "/api/import?part=db", Some("application/gzip"), b"x");
         assert_eq!(r.status, 401, "the token gates the write route like every other");
+    }
+
+    #[test]
+    fn export_stays_off_without_the_token() {
+        // An archive is the whole site in one download. Without a token, any
+        // page the browser has open can reach a loopback dashboard by DNS
+        // rebinding, so export, like import, is never served without one --
+        // whatever the policy it was handed says.
+        let (f, _) = transfer_fixture("exportnotoken", None, false);
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db", None);
+        assert_eq!(r.status, 403);
+        assert!(r.stream.is_none(), "nothing is streamed");
+
+        let (mut f, _) = transfer_fixture("exportoff", Some("t"), false);
+        f.cfg.transfer.export = false;
+        f.cfg.transfer.export_off = Some("off in this test".into());
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db&token=t", None);
+        assert_eq!(r.status, 403);
+        let v: Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(v["detail"], "Export is off. off in this test");
     }
 
     #[test]
@@ -2618,20 +2652,20 @@ mod tests {
 
     #[test]
     fn an_export_streams_and_a_head_answers_for_it() {
-        let (f, _) = transfer_fixture("exportroute", None, false);
-        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=nope", None);
+        let (f, _) = transfer_fixture("exportroute", Some("t"), false);
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=nope&token=t", None);
         assert_eq!(r.status, 404, "a missing part is found before the download starts");
-        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/../x", None);
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/../x&token=t", None);
         assert_eq!(r.status, 400);
 
-        let r = dispatch(&f.cfg, stub_stats, "HEAD", "/api/export?part=db/_users", None);
+        let r = dispatch(&f.cfg, stub_stats, "HEAD", "/api/export?part=db/_users&token=t", None);
         assert_eq!(r.status, 200);
         let head = String::from_utf8(r.encode(true)).unwrap();
         assert!(head.contains("Content-Type: application/gzip"));
         assert!(head.contains("attachment; filename=\"qdb-export-"));
         assert!(!head.contains("Content-Length"), "a streamed body has no length to promise");
 
-        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/_users&part=db/pages", None);
+        let r = dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/_users&part=db/pages&token=t", None);
         let gz = run_stream(r);
         let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(&gz[..]));
         let names: Vec<String> = ar

@@ -4,8 +4,8 @@
 # `qdbstat --dashboard` serves a browser for the index: every node, its place in
 # the tree, its links, and the document files themselves, rendered out of the
 # shared-memory segment. It answers "what is in the DB" where /metrics answers
-# "is the DB healthy". It also exports parts of the site as a .tar.gz and, only
-# when switched on, imports one back (see below).
+# "is the DB healthy". With a token it also exports parts of the site as a
+# .tar.gz and, only when switched on, imports one back (see below).
 #
 # It runs INSIDE this container for the same reason the exporter does: the
 # metrics arena is under /tmp/quanta_db, on the container's own filesystem, so
@@ -25,7 +25,9 @@
 #   * QUANTA_DB_DASHBOARD_TOKEN, if set, is required for everything the page
 #     loads from the site (the page itself loads without it and asks for it).
 #     Set it for anything wider than loopback -- an address is not access
-#     control.
+#     control. Export is off without it: one archive is the whole site, and a
+#     loopback port is reachable from any web page in the browser through DNS
+#     rebinding.
 #
 # QUANTA_DB_DASHBOARD_BASE_PATH is read by qdbstat itself (not here) and names
 # the URL prefix the dashboard is reached at, for an ingress that routes a

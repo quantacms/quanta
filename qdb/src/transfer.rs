@@ -101,6 +101,9 @@ pub struct Policy {
     /// with (`Environment->dir['docroot']`), and a reader comparing link
     /// targets textually should not see an import as a change.
     pub link_root: Option<PathBuf>,
+    pub export: bool,
+    /// Why export is off, in words an operator can act on.
+    pub export_off: Option<String>,
     pub import: bool,
     /// Why import is off, in words an operator can act on.
     pub import_off: Option<String>,
@@ -118,6 +121,8 @@ impl Policy {
         Policy {
             root: None,
             link_root: None,
+            export: false,
+            export_off: Some("qdbstat was started without a data root.".into()),
             import: false,
             import_off: Some("qdbstat was started without a data root.".into()),
             max_bytes: DEFAULT_IMPORT_MAX_MB << 20,
@@ -192,19 +197,35 @@ pub fn normalize_parts(raw: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// A part may be reached through symlinks above it — a `db` that is a link to
-/// a mounted volume is deployment layout — but below the first level it must
-/// not BE one. A link at `db/x` is a Quanta container link: archiving it as a
-/// part would copy its target under the link's name, and importing that
-/// would create a second directory with the target's node name.
+/// The first component of a part may be a symlink — a `db` that is a link to
+/// a mounted volume is deployment layout — but nothing below it may be: not
+/// the part itself, and not a directory on the way to it. A link at `db/x` is
+/// a Quanta container link: archiving it as a part would copy its target
+/// under the link's name (and importing that copy would make a second
+/// directory with the target's node name); importing into it would write
+/// into whatever it points at, and a replace would prune that.
+///
+/// Checked when an export or import is planned, again before an import's
+/// first write (the tree can change while an upload arrives), and once more
+/// for each part as it is written to.
 fn check_part_on_disk(root: &Path, part: &str) -> Result<(), String> {
-    if part.contains('/') {
-        if let Ok(md) = fs::symlink_metadata(root.join(part)) {
-            if md.file_type().is_symlink() {
+    let mut cur = root.to_path_buf();
+    for (i, c) in part.split('/').enumerate() {
+        cur.push(c);
+        if i == 0 {
+            continue;
+        }
+        match fs::symlink_metadata(&cur) {
+            Ok(md) if md.file_type().is_symlink() => {
+                let at: Vec<&str> = part.split('/').take(i + 1).collect();
                 return Err(format!(
-                    "{part} is a link on this server; export or import the directory that holds it"
+                    "{} is a link on this server; export or import the directory that holds it",
+                    at.join("/")
                 ));
             }
+            Ok(_) => {}
+            // Nothing exists from here down, so nothing here is a link.
+            Err(_) => break,
         }
     }
     Ok(())
@@ -278,6 +299,7 @@ fn list_dirs(dir: &Path, follow_links: bool) -> Vec<(String, bool)> {
 /// `/api/parts`: what can be exported, weighed from the segment when there is
 /// one, and what this dashboard will accept back.
 pub fn parts_json(p: &Policy, seg: Option<&SegmentReader>) -> Value {
+    let export = json!({ "enabled": p.export, "reason": p.export_off });
     let import = json!({
         "enabled": p.import,
         "reason": p.import_off,
@@ -289,6 +311,7 @@ pub fn parts_json(p: &Policy, seg: Option<&SegmentReader>) -> Value {
             "available": false,
             "reason": "qdbstat was started without a data root (--root or QUANTA_DB_ROOT), \
                        so there is no directory to export from",
+            "export": export,
             "import": import,
             "groups": [],
         });
@@ -329,6 +352,7 @@ pub fn parts_json(p: &Policy, seg: Option<&SegmentReader>) -> Value {
         "available": true,
         "indexed": seg.is_some(),
         "epoch": seg.map(|s| s.epoch),
+        "export": export,
         "import": import,
         "groups": groups,
     })
@@ -433,6 +457,10 @@ impl ExportPlan {
 }
 
 pub fn plan_export(p: &Policy, raw_parts: &[String]) -> Result<ExportPlan, (u16, String)> {
+    if !p.export {
+        let why = p.export_off.as_deref().unwrap_or_default();
+        return Err((403, format!("Export is off. {why}").trim_end().to_string()));
+    }
     let Some(root) = &p.root else {
         return Err((503, "no data root configured".into()));
     };
@@ -957,6 +985,12 @@ fn classify<R: Read>(
         let exec = e.header().mode().map(|m| m & 0o100 != 0).unwrap_or(false);
         Decision::File { size: e.size(), exec }
     } else if t.is_symlink() {
+        // A part is imported as its contents. Made a link, it would carry
+        // every write below it, and a replace's pruning, into whatever the
+        // link points at.
+        if rel == parts[pi] {
+            return skip("a part is imported as a directory, never replaced by a link");
+        }
         let Some(target) = e.link_name_bytes() else {
             return skip("a symlink with no target");
         };
@@ -1176,7 +1210,11 @@ impl Apply<'_> {
         if self.ok_dirs.contains(&cur) {
             return Ok(cur);
         }
-        match fs::metadata(&cur) {
+        // Only the first component is followed if it is a link; below it the
+        // part, and every directory on the way to it, must be real.
+        check_part_on_disk(self.root, part).map_err(io::Error::other)?;
+        let md = if part.contains('/') { fs::symlink_metadata(&cur) } else { fs::metadata(&cur) };
+        match md {
             Ok(m) if m.is_dir() => {}
             Ok(_) => {
                 self.retire(&cur, part)?;
@@ -1227,7 +1265,8 @@ impl Apply<'_> {
             return self.dirs(part, &comps[k..comps.len() - 1]);
         }
         // The entry IS the part (a part that is a file): its parent is
-        // deployment layout, reached through links and made if missing.
+        // reached as the part's own directories are.
+        check_part_on_disk(self.root, part).map_err(io::Error::other)?;
         let abs = self.root.join(part);
         let parent = abs.parent().unwrap_or(self.root).to_path_buf();
         if !parent.is_dir() {
@@ -1342,8 +1381,10 @@ impl Apply<'_> {
 
     /// Replace mode: retire whatever under `part` the archive did not have.
     fn prune(&mut self, part: &str, wanted: &HashSet<String>) -> io::Result<()> {
+        check_part_on_disk(self.root, part).map_err(io::Error::other)?;
         let dir = self.root.join(part);
-        match fs::metadata(&dir) {
+        let md = if part.contains('/') { fs::symlink_metadata(&dir) } else { fs::metadata(&dir) };
+        match md {
             Ok(m) if m.is_dir() => self.prune_dir(&dir, part, wanted),
             _ => Ok(()),
         }
@@ -1449,6 +1490,13 @@ pub fn run_import(p: &Policy, spec: &ImportSpec, spool: &Spool, emit: &mut dyn F
                 )));
             }
         }
+    }
+
+    // The parts were checked when the import was planned, but the tree can
+    // have changed while the upload arrived. Checked again with nothing yet
+    // written; `Apply` checks each part once more as it starts on it.
+    for part in &spec.parts {
+        check_part_on_disk(root, part).map_err(|e| fail(format!("{e}. Nothing was changed.")))?;
     }
 
     // ---- pass two: apply --------------------------------------------------
@@ -1670,6 +1718,8 @@ mod tests {
         Policy {
             root: Some(root.to_path_buf()),
             link_root: Some(root.to_path_buf()),
+            export: true,
+            export_off: None,
             import: true,
             import_off: None,
             max_bytes: 64 << 20,
@@ -1956,6 +2006,71 @@ mod tests {
             root.join("db/_users/alice"),
             "an in-root relative link is written absolute"
         );
+    }
+
+    #[test]
+    fn an_archive_cannot_turn_a_part_into_a_link() {
+        // The archive makes the part itself a link to another part, then
+        // writes beneath it: followed, the writes would land in db/pages and a
+        // replace would prune db/pages.
+        let bytes = raw_tar(&[
+            ("db/_users", tar::EntryType::Symlink, "pages", b""),
+            ("db/_users/zed/data.json", tar::EntryType::Regular, "", b"{}"),
+        ]);
+        for mode in ["merge", "replace"] {
+            let t = Tmp::new(&format!("partlink-{mode}"));
+            let root = t.0.join("site");
+            site(&root);
+            let p = policy(&root, &t.0.join("trash"));
+            let r = import(&p, &bytes, &["db/_users"], mode).unwrap();
+            let md = fs::symlink_metadata(root.join("db/_users")).unwrap();
+            assert!(md.is_dir() && !md.file_type().is_symlink(), "{mode}: the part stays a directory");
+            assert!(root.join("db/_users/zed/data.json").exists(), "{mode}: what is under it lands in it");
+            assert!(!root.join("db/pages/zed").exists(), "{mode}: nothing is written through a link");
+            assert!(root.join("db/pages/home/data.json").exists(), "{mode}: nor pruned through one");
+            assert_eq!(r["skipped_total"], 1, "{mode}: {r}");
+        }
+    }
+
+    #[test]
+    fn a_part_that_is_a_link_by_the_time_the_import_runs_is_refused() {
+        let t = Tmp::new("swap");
+        let root = t.0.join("site");
+        site(&root);
+        let p = policy(&root, &t.0.join("trash"));
+        let bytes = export(&p, &["db/_users"]);
+        let spec = plan_import(&p, &["db/_users".into()], "replace").unwrap();
+        // Between the plan and the writes, the part is swapped for a link.
+        fs::rename(root.join("db/_users"), t.0.join("users-aside")).unwrap();
+        symlink(root.join("db/pages"), root.join("db/_users")).unwrap();
+        let sp = spool(&mut &bytes[..], bytes.len() as u64, &p.spool_dir).unwrap();
+        let e = run_import(&p, &spec, &sp, &mut |_| {}).unwrap_err();
+        assert!(e["detail"].as_str().unwrap().contains("is a link"), "{e}");
+        assert!(root.join("db/pages/home/data.json").exists(), "nothing is pruned through the link");
+        assert!(!root.join("db/pages/alice").exists(), "nothing is written through it");
+        assert!(t.0.join("trash").read_dir().map(|mut d| d.next().is_none()).unwrap_or(true), "nothing was displaced");
+
+        // A link anywhere below the first level is held to the same rule, not
+        // only at the part's own name.
+        for part in ["db/_users/alice", "db/_users/alice/data.json"] {
+            let parts = vec![part.to_string()];
+            assert_eq!(plan_import(&p, &parts, "merge").err().map(|e| e.0), Some(400), "{part}");
+            assert_eq!(plan_export(&p, &parts).err().map(|e| e.0), Some(400), "{part}");
+        }
+    }
+
+    #[test]
+    fn export_needs_the_policy_to_allow_it() {
+        let t = Tmp::new("exportoff");
+        let root = t.0.join("site");
+        site(&root);
+        let mut p = policy(&root, &t.0.join("trash"));
+        p.export = false;
+        p.export_off = Some("off for the test".into());
+        let (status, why) = plan_export(&p, &["db".into()]).err().unwrap();
+        assert_eq!(status, 403);
+        assert_eq!(why, "Export is off. off for the test");
+        assert_eq!(parts_json(&p, None)["export"]["enabled"], false);
     }
 
     #[test]

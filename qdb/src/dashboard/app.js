@@ -1141,8 +1141,13 @@ function cardHead(id, ic, title, sub, extra) {
 }
 
 function renderExport(d) {
+  const pol = exportPolicy();
+  const state = d.available && !pol.enabled
+    ? el("span", { class: "state", title: pol.reason || "" }, "off")
+    : null;
   const head = cardHead("export-title", "download", "Export",
-    "Download parts of the data root as a .tar.gz — documents, payload files and links, read from the files on disk.");
+    "Download parts of the data root as a .tar.gz — documents, payload files and links, read from the files on disk.",
+    state);
   const body = el("div", { class: "card-body" });
   const foot = el("footer", { class: "card-foot" });
   $("#export-card").replaceChildren(head, body, foot);
@@ -1168,6 +1173,11 @@ function renderExport(d) {
     onChange: paintExportFoot,
   });
   xfer.exportFlash = el("div");
+  // The parts are still listed and weighed: what is here is worth seeing
+  // even where it cannot be downloaded.
+  if (!pol.enabled) {
+    body.append(callout("warn", "lock", "Export is off on this dashboard.", pol.reason || ""));
+  }
   body.append(
     xfer.exportTree.el,
     xfer.exportFlash,
@@ -1185,7 +1195,7 @@ function paintExportFoot(t) {
   const tot = t.totals();
   const indexed = xfer.parts && xfer.parts.indexed;
   const btn = el("button", {
-    class: "btn primary", type: "button", disabled: !sel.length,
+    class: "btn primary", type: "button", disabled: !sel.length || !exportPolicy().enabled,
     onclick: () => startExport(sel, btn),
   }, icon("download"), "Download archive");
   foot.replaceChildren(
@@ -1427,6 +1437,7 @@ const imp = {
 };
 
 const importPolicy = () => (xfer.parts && xfer.parts.import) || { enabled: false, reason: null };
+const exportPolicy = () => (xfer.parts && xfer.parts.export) || { enabled: false, reason: null };
 
 /* Parts the server does not have yet carry a "new" badge; absence of a badge
    means the part exists and the import writes into it. */

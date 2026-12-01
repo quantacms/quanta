@@ -371,8 +371,8 @@ COPY --link --from=qdb-builder /out/quanta_db.so /usr/local/lib/php/extensions/q
 # by supervisord when QUANTA_DB_DASHBOARD_LISTEN is set
 # (docker/qdbstat-dashboard.sh). That one carries node paths and document
 # content rather than counters, so it binds loopback unless told otherwise and
-# takes an optional QUANTA_DB_DASHBOARD_TOKEN. It exports parts of the site, and
-# imports them only with QUANTA_DB_DASHBOARD_IMPORT=on plus the token. Neither
+# takes an optional QUANTA_DB_DASHBOARD_TOKEN. With the token it exports parts of
+# the site, and imports them only with QUANTA_DB_DASHBOARD_IMPORT=on as well. Neither
 # port is EXPOSEd: this image is a base for deployments that never asked to
 # open one.
 #

@@ -150,7 +150,7 @@ serving changes when it is on.
 | | |
 |---|---|
 | `QUANTA_DB_DASHBOARD_LISTEN` | `host:port` to serve on. Unset (or `off`/`0`/`false`) means the dashboard does not start |
-| `QUANTA_DB_DASHBOARD_TOKEN` | Optional shared secret. When set, every `/api/*` route requires `Authorization: Bearer <token>` or `?token=<token>`. The page itself loads without it and asks for the token when the URL does not carry one |
+| `QUANTA_DB_DASHBOARD_TOKEN` | Optional shared secret. When set, every `/api/*` route requires `Authorization: Bearer <token>` or `?token=<token>`. The page itself loads without it and asks for the token when the URL does not carry one. Required for export and import |
 | `QUANTA_DB_DASHBOARD_BASE_PATH` | URL prefix it is served under, e.g. `/qdb`. Empty (default) means the root |
 | `QUANTA_DB_DASHBOARD_IMPORT` | `on` (or `--allow-import`) turns on import, the one route that writes. Needs the token too |
 | `QUANTA_DB_DASHBOARD_IMPORT_MAX_MB` | Largest archive an import accepts, counted as what it expands to. Default `2048` |
@@ -204,8 +204,8 @@ with a select-all: the root's directories (`db`, `_tpl`, …) and, under each,
 its subdirectories (`db/_users`, `db/_translations`, …). A whole group also
 carries the files directly inside it.
 
-- **Export** reads the files on disk, not the segment: an archive is a backup,
-  so payload files and links travel too. Dot-prefixed names and `_modules`
+- **Export** needs a token. It reads the files on disk, not the segment: an
+  archive is a backup, so payload files and links travel too. Dot-prefixed names and `_modules`
   never do. A container link that points inside the root is written relative
   and made absolute again under the importing site's root, so an archive holds
   no deployment path. The archive leads with a manifest (`.qdb-export.json`)
@@ -244,13 +244,17 @@ in every deployment, naming no setting) and `/healthz` are served without it;
 the page asks for the token, checks it against the server, and keeps it for the
 tab, or for the browser if asked. It then sends it as an `Authorization`
 header, so it stays out of URLs and access logs, except on an export download,
-which is a plain link. Without import the dashboard is read-only by construction (a
+which is a plain link. Export and import are never served without a token: a
+dashboard on loopback is still reachable from any web page open in the same
+browser, through DNS rebinding, and one archive is the whole site, users
+included. Without import the dashboard is read-only by construction (a
 `PROT_READ` mapping, no mutating route, and a node name from the URL is only
 ever a hash key, never a path), so the risk it carries is disclosure, not
 damage. Import changes that, hence its two switches: the opt-in, and the token,
 which the write route checks again itself. A part name from the URL does reach
 the filesystem there, so it is checked component by component (no `..`, no
-dot-names, no `_modules`), and the upload has to declare a gzip or tar content
+dot-names, no `_modules`, no symlink below the first level, checked again
+before the first write), and the upload has to declare a gzip or tar content
 type, which no cross-site form can send.
 
 ## Build & test (Docker)
