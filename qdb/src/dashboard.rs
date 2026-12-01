@@ -1270,6 +1270,15 @@ pub fn dispatch_request(cfg: &Config, stats: StatsFn, head: &Head, body: &mut dy
             return json_response(404, &json!({ "error": "not found", "path": raw_path }))
         }
     };
+    // A trailing slash names the same route. Whatever answered at these paths
+    // before the dashboard did -- a site behind the same host that adds the
+    // slash with a permanent redirect, for one -- can leave that redirect
+    // cached in a browser, which applies it before the request ever leaves;
+    // refusing the slashed path would make a stale redirect a dead page.
+    let path = match path.strip_suffix('/') {
+        Some(p) if !p.is_empty() => p,
+        _ => path,
+    };
 
     if posting != (path == IMPORT_ROUTE) {
         let allow = if path == IMPORT_ROUTE { "Allow: POST" } else { "Allow: GET, HEAD" };
@@ -2744,6 +2753,15 @@ mod tests {
         assert_eq!(last["phase"], "done", "{last}");
         assert_eq!(last["result"]["removed"], 1);
         assert!(!root.join("db/_users/carol").exists());
+    }
+
+    #[test]
+    fn a_trailing_slash_names_the_same_route() {
+        let (f, _) = transfer_fixture("slash", None, false);
+        assert_eq!(get(&f, "/api/summary/").0, 200, "a cached slash-adding redirect must not kill the page");
+        assert_eq!(get(&f, "/api/parts/").0, 200);
+        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/app.js/", None).status, 200);
+        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/", None).status, 200);
     }
 
     #[test]

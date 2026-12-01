@@ -54,9 +54,17 @@ const $ = (sel) => document.querySelector(sel);
    against the directory of the current page, so it works at "/" and at "/qdb/"
    with no build step and nothing to configure in the page. The server's
    base-path redirect is what guarantees the trailing slash this relies on. */
+/* Every API request skips the browser's HTTP cache. The server never lets an
+   answer be cached, but whatever answered at these paths before it did (a
+   site that adds a trailing slash with a permanent redirect, say) can have
+   left a redirect cached -- and a cached redirect is applied before the
+   request leaves, so without this a poll that once met one keeps failing
+   long after the server would answer it. */
+const FRESH = { cache: "no-store" };
+
 function api(path, params) {
   const qs = authQuery(new URLSearchParams(params || {})).toString();
-  return fetch(path + (qs ? "?" + qs : ""), { headers: { Accept: "application/json", ...authHeaders() } })
+  return fetch(path + (qs ? "?" + qs : ""), { ...FRESH, headers: { Accept: "application/json", ...authHeaders() } })
     .then(async (r) => {
       const body = await r.json().catch(() => ({ error: "unreadable response" }));
       if (r.status === 401) signIn.show();
@@ -131,10 +139,14 @@ function paintStatus(s) {
 }
 
 function pollStatus() {
-  api("api/summary").then(paintStatus).catch(() => {
+  api("api/summary").then(paintStatus).catch((e) => {
+    // An error answer is not the same as no answer, and the fix differs.
     const pill = $("#verdict");
-    pill.textContent = "unreachable";
+    pill.textContent = e.status ? "error " + e.status : "unreachable";
     pill.className = "pill bad";
+    pill.title = e.status
+      ? (e.body && (e.body.detail || e.body.error)) || e.message
+      : "the dashboard did not answer";
   });
 }
 
@@ -1231,10 +1243,10 @@ async function startExport(sel, btn) {
   btn.replaceChildren(icon("spin"), "Preparing…");
   btn.classList.add("busy");
   try {
-    const h = await fetch(url, { method: "HEAD", headers: authHeaders() });
+    const h = await fetch(url, { ...FRESH, method: "HEAD", headers: authHeaders() });
     if (h.status === 401) signIn.show();
     if (!h.ok) {
-      const b = await fetch(url, { headers: authHeaders() }).then((r) => r.json()).catch(() => ({}));
+      const b = await fetch(url, { ...FRESH, headers: authHeaders() }).then((r) => r.json()).catch(() => ({}));
       throw new Error(b.detail || b.error || `HTTP ${h.status}`);
     }
     const a = el("a", { href: downloadUrl("api/export", pairs), download: true, hidden: true });
@@ -1928,7 +1940,7 @@ const signIn = {
     try {
       const qs = authQuery(new URLSearchParams(), t).toString();
       const r = await fetch("api/summary" + (qs ? "?" + qs : ""),
-        { headers: { Accept: "application/json", ...authHeaders(t) } });
+        { ...FRESH, headers: { Accept: "application/json", ...authHeaders(t) } });
       if (r.status === 401) {
         err.textContent = "That is not the token this server expects.";
         input.select();
