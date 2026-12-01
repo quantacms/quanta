@@ -54,9 +54,17 @@ const $ = (sel) => document.querySelector(sel);
    against the directory of the current page, so it works at "/" and at "/qdb/"
    with no build step and nothing to configure in the page. The server's
    base-path redirect is what guarantees the trailing slash this relies on. */
+/* Every API request skips the browser's HTTP cache. The server never lets an
+   answer be cached, but whatever answered at these paths before it did (a
+   site that adds a trailing slash with a permanent redirect, say) can have
+   left a redirect cached -- and a cached redirect is applied before the
+   request leaves, so without this a poll that once met one keeps failing
+   long after the server would answer it. */
+const FRESH = { cache: "no-store" };
+
 function api(path, params) {
   const qs = authQuery(new URLSearchParams(params || {})).toString();
-  return fetch(path + (qs ? "?" + qs : ""), { headers: { Accept: "application/json", ...authHeaders() } })
+  return fetch(path + (qs ? "?" + qs : ""), { ...FRESH, headers: { Accept: "application/json", ...authHeaders() } })
     .then(async (r) => {
       const body = await r.json().catch(() => ({ error: "unreadable response" }));
       if (r.status === 401) signIn.show();
@@ -131,10 +139,14 @@ function paintStatus(s) {
 }
 
 function pollStatus() {
-  api("api/summary").then(paintStatus).catch(() => {
+  api("api/summary").then(paintStatus).catch((e) => {
+    // An error answer is not the same as no answer, and the fix differs.
     const pill = $("#verdict");
-    pill.textContent = "unreachable";
+    pill.textContent = e.status ? "error " + e.status : "unreachable";
     pill.className = "pill bad";
+    pill.title = e.status
+      ? (e.body && (e.body.detail || e.body.error)) || e.message
+      : "the dashboard did not answer";
   });
 }
 
@@ -857,6 +869,9 @@ const ICONS = {
   chev: ["M9 6l6 6-6 6"],
   logout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
   copy: ["M9 9h11v11H9z", "M5 15H4V4h11v1"],
+  folder: ["M3 6h6l2 2h10v11H3z"],
+  doc: ["M6 3h8l4 4v14H6z", "M14 3v4h4"],
+  link: ["M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"],
   spin: ["M12 3a9 9 0 1 0 9 9"],
 };
 
@@ -1228,10 +1243,10 @@ async function startExport(sel, btn) {
   btn.replaceChildren(icon("spin"), "Preparing…");
   btn.classList.add("busy");
   try {
-    const h = await fetch(url, { method: "HEAD", headers: authHeaders() });
+    const h = await fetch(url, { ...FRESH, method: "HEAD", headers: authHeaders() });
     if (h.status === 401) signIn.show();
     if (!h.ok) {
-      const b = await fetch(url, { headers: authHeaders() }).then((r) => r.json()).catch(() => ({}));
+      const b = await fetch(url, { ...FRESH, headers: authHeaders() }).then((r) => r.json()).catch(() => ({}));
       throw new Error(b.detail || b.error || `HTTP ${h.status}`);
     }
     const a = el("a", { href: downloadUrl("api/export", pairs), download: true, hidden: true });
@@ -1431,9 +1446,13 @@ async function inspectArchive(file, onProgress) {
 
 /* ---------------------------------------------------------------- import */
 
+/* A merge is confirmed in the footer. A replace is previewed instead: the
+   archive goes up once with preview=1, the server answers with everything the
+   replace would remove, and only "Replace now" sends it again -- with the
+   preview's digest, so the server refuses it if that list no longer holds. */
 const imp = {
   file: null, archive: null, error: null, tree: null, reading: null, readBar: null, readToken: null,
-  mode: "merge", confirm: false, run: null, runBar: null, result: null, xhr: null, foot: null,
+  mode: "merge", confirm: false, preview: null, run: null, runBar: null, result: null, xhr: null, foot: null,
 };
 
 const importPolicy = () => (xfer.parts && xfer.parts.import) || { enabled: false, reason: null };
@@ -1451,14 +1470,14 @@ function serverBadge(g, m) {
 function resetImport() {
   if (imp.xhr) imp.xhr.abort();
   Object.assign(imp, { file: null, archive: null, error: null, tree: null, reading: null, readToken: null,
-    confirm: false, run: null, result: null, xhr: null });
+    confirm: false, preview: null, run: null, result: null, xhr: null });
   paintImport();
 }
 
 async function openArchive(file) {
   const token = {};
   Object.assign(imp, { file, archive: null, error: null, tree: null, reading: 0, readToken: token,
-    confirm: false, run: null, result: null });
+    confirm: false, preview: null, run: null, result: null });
   paintImport();
   let frame = 0;
   try {
@@ -1550,7 +1569,43 @@ function modeCards() {
   };
   return el("div", { class: "modes", role: "radiogroup", "aria-label": "Import mode" },
     card("merge", "Merge", "Add and overwrite what the archive has. Everything else stays as it is."),
-    card("replace", "Replace", "Each selected part becomes exactly the archive's copy; what it lacks is removed."));
+    card("replace", "Replace", "Each selected part becomes exactly the archive's copy; what it lacks is removed. "
+      + "You see the list before anything is."));
+}
+
+/* What a replace would remove, from its preview. A directory is listed once,
+   at the highest level the archive lacks it, with what is inside it. */
+function previewPanel() {
+  const v = imp.preview;
+  const kids = [];
+  if (!v.removals_total) {
+    kids.push(callout("ok", "check", "Nothing will be removed.",
+      "Every path under the selected parts is in the archive, so the replace only adds and overwrites."));
+  } else {
+    kids.push(callout("warn", "alert",
+      `This replace removes ${plural(v.removals_total, "entry", "entries")} the archive does not have.`,
+      `${plural(v.removed_files, "file")}, ${bytes(v.removed_bytes)}. They go to the trash bin, not away, but the site `
+      + "stops seeing them. If any of it should stay, cancel and merge instead, or select narrower parts."));
+    const kindIcon = { dir: "folder", link: "link", file: "doc" };
+    kids.push(el("details", { class: "skips removals", open: true },
+      el("summary", {}, `Removed by this replace (${count(v.removals_total)})`),
+      el("ul", {},
+        ...v.removals.map((r) => el("li", {},
+          icon(kindIcon[r.kind] || "doc"),
+          el("code", { title: r.path }, r.path),
+          el("span", {}, r.kind === "dir" ? `${plural(r.files, "file")} · ${bytes(r.bytes)}` : bytes(r.bytes)))),
+        v.removals_total > v.removals.length
+          ? el("li", {}, el("span", {}, `and ${count(v.removals_total - v.removals.length)} more`)) : null)));
+  }
+  if (v.skipped_total) {
+    kids.push(el("details", { class: "skips" },
+      el("summary", {}, `${plural(v.skipped_total, "entry", "entries")} in the archive will not be imported`),
+      el("ul", {},
+        ...v.skipped.map((s) => el("li", {}, el("code", { title: s.path }, s.path), el("span", {}, s.reason))),
+        v.skipped_total > v.skipped.length
+          ? el("li", {}, el("span", {}, `and ${count(v.skipped_total - v.skipped.length)} more`)) : null)));
+  }
+  return el("div", { class: "card-body-block" }, ...kids);
 }
 
 function tile(label, n, hot) {
@@ -1633,13 +1688,16 @@ function paintImport() {
       body.append(callout("bad", "alert", "This archive holds paths that climb out of its root.",
         "The server refuses such an archive outright, so importing it will fail."));
     }
-    imp.tree.lock(!!(imp.run || imp.result));
+    // A preview answers for one selection, so the selection holds still
+    // while it is on screen; Cancel lets it move again.
+    imp.tree.lock(!!(imp.run || imp.result || imp.preview));
     body.append(imp.tree.el);
-    if (!imp.run && !imp.result) {
+    if (!imp.run && !imp.result && !imp.preview) {
       body.append(modeCards(), el("p", { class: "hint" },
         "Everything an import overwrites or removes is moved to the trash bin",
         pol.trash ? [" at ", el("code", {}, pol.trash)] : "", ", so a mistake can be undone by hand."));
     }
+    if (imp.preview && !imp.run && !imp.result) body.append(previewPanel());
     if (imp.run) {
       imp.runBar = progressBar();
       imp.runBar.set(imp.run.frac, imp.run.label, imp.run.note);
@@ -1665,8 +1723,8 @@ function paintImportFoot() {
     return;
   }
   if (imp.run) {
-    put(summary(el("b", {}, imp.mode === "replace" ? "Replacing…" : "Importing…"),
-      " Keep this page open until it finishes."), spacer,
+    put(summary(el("b", {}, imp.run.preview ? "Previewing…" : imp.mode === "replace" ? "Replacing…" : "Importing…"),
+      imp.run.preview ? " Nothing is written yet." : " Keep this page open until it finishes."), spacer,
       imp.run.phase === "upload"
         ? el("button", { class: "btn ghost", type: "button", onclick: () => imp.xhr && imp.xhr.abort() }, "Cancel upload")
         : null);
@@ -1674,6 +1732,12 @@ function paintImportFoot() {
   }
   if (imp.result) {
     put(summary(imp.result.failed ? "Import failed." : el("b", {}, "Done.")), spacer,
+      // A failed run usually changed nothing, so the same archive and
+      // selection are worth another go (a replace whose preview went stale
+      // needs only a fresh one).
+      imp.result.failed && imp.tree
+        ? el("button", { class: "btn", type: "button", onclick: () => { imp.result = null; paintImport(); } }, "Back")
+        : null,
       el("button", { class: "btn", type: "button", onclick: resetImport }, icon("upload"), "Import another archive"));
     return;
   }
@@ -1681,16 +1745,25 @@ function paintImportFoot() {
   const sel = imp.tree.selected();
   const tot = imp.tree.totals();
   const replace = imp.mode === "replace";
-  if (imp.confirm) {
-    const verb = replace ? "Replace" : "Merge";
+  const partsLine = el("small", { title: sel.join(", ") }, sel.length > 4 ? sel.slice(0, 4).join(", ") + ", …" : sel.join(", "));
+  if (imp.preview) {
+    const n = imp.preview.removals_total;
     put(
       el("div", { class: "confirm" },
-        replace ? `Replace ${plural(sel.length, "part")} with the archive's copy?` : `Merge ${plural(sel.length, "part")} into this server?`,
-        el("small", { title: sel.join(", ") }, sel.length > 4 ? sel.slice(0, 4).join(", ") + ", …" : sel.join(", "))),
+        `Replace ${plural(sel.length, "part")}` + (n ? `, removing ${plural(n, "entry", "entries")}?` : "? Nothing is removed."),
+        partsLine),
+      spacer,
+      el("button", { class: "btn", type: "button", onclick: () => { imp.preview = null; paintImport(); } }, "Cancel"),
+      el("button", { class: "btn danger", type: "button", onclick: () => startImport({ expect: imp.preview.digest }) },
+        icon("upload"), "Replace now"));
+    return;
+  }
+  if (imp.confirm) {
+    put(
+      el("div", { class: "confirm" }, `Merge ${plural(sel.length, "part")} into this server?`, partsLine),
       spacer,
       el("button", { class: "btn", type: "button", onclick: () => { imp.confirm = false; paintImportFoot(); } }, "Cancel"),
-      el("button", { class: "btn " + (replace ? "danger" : "primary"), type: "button", onclick: startImport },
-        icon("upload"), `${verb} now`));
+      el("button", { class: "btn primary", type: "button", onclick: () => startImport() }, icon("upload"), "Merge now"));
     return;
   }
   const why = !pol.enabled ? pol.reason || "import is off"
@@ -1702,25 +1775,28 @@ function paintImportFoot() {
     spacer,
     el("button", {
       class: "btn " + (replace ? "danger" : "primary"), type: "button", disabled: !!why, title: why,
-      onclick: () => { imp.confirm = true; paintImportFoot(); },
-    }, icon("upload"), replace ? "Replace…" : "Import…"));
+      onclick: replace ? () => startImport({ preview: true }) : () => { imp.confirm = true; paintImportFoot(); },
+    }, icon("upload"), replace ? "Preview replace…" : "Import…"));
 }
 
 function setRun(phase, frac, label, note) {
-  imp.run = { phase, frac, label, note };
+  imp.run = { phase, frac, label, note, preview: !!(imp.run && imp.run.preview) };
   if (imp.runBar) imp.runBar.set(frac, label, note);
   if (phase !== "upload") paintImportFoot();
 }
 
 /* The upload goes through XHR for its upload-progress events; the answer is a
-   stream of JSON lines (progress, then one done/error line), read as it
-   arrives from responseText. */
-function startImport() {
+   stream of JSON lines (progress, then one done/error line -- or, for a
+   preview, one preview line), read as it arrives from responseText. */
+function startImport({ preview = false, expect = null } = {}) {
   const pairs = imp.tree.selected().map((p) => ["part", p]);
   pairs.push(["mode", imp.mode]);
+  if (preview) pairs.push(["preview", "1"]);
+  if (expect) pairs.push(["expect", expect]);
   imp.confirm = false;
+  imp.preview = null;
   imp.result = null;
-  imp.run = { phase: "upload", frac: 0, label: "Uploading", note: "" };
+  imp.run = { phase: "upload", frac: 0, label: "Uploading", note: "", preview };
   paintImport();
 
   const xhr = new XMLHttpRequest();
@@ -1747,6 +1823,7 @@ function startImport() {
       else if (m.phase === "scan") setRun("scan", m.total ? m.done / m.total : null, "Checking the archive", m.total ? pct(m.done, m.total) : "");
       else if (m.phase === "apply") setRun("apply", m.total ? m.done / m.total : null, "Applying", `${count(m.done)} of ${count(m.total)}`);
       else if (m.phase === "prune") setRun("prune", null, "Removing what the archive lacks", "");
+      else if (m.phase === "preview") { finished = true; finishPreview(m.result); }
       else if (m.phase === "done" || m.phase === "error") { finished = true; finishImport(m.result, m.phase === "error"); }
     }
   };
@@ -1769,6 +1846,15 @@ function startImport() {
     + "a proxy in front of the dashboard may be capping the request size." }, true);
   xhr.onabort = () => { imp.run = null; imp.xhr = null; paintImport(); };
   xhr.send(imp.file);
+}
+
+function finishPreview(result) {
+  if (!imp.run) return;
+  imp.xhr = null;
+  imp.run = null;
+  imp.runBar = null;
+  imp.preview = result;
+  paintImport();
 }
 
 function finishImport(result, failed) {
@@ -1854,7 +1940,7 @@ const signIn = {
     try {
       const qs = authQuery(new URLSearchParams(), t).toString();
       const r = await fetch("api/summary" + (qs ? "?" + qs : ""),
-        { headers: { Accept: "application/json", ...authHeaders(t) } });
+        { ...FRESH, headers: { Accept: "application/json", ...authHeaders(t) } });
       if (r.status === 401) {
         err.textContent = "That is not the token this server expects.";
         input.select();

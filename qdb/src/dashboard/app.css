@@ -711,6 +711,13 @@ details.skips ul { list-style: none; margin: 0; padding: 4px 0; max-height: 220p
 details.skips li { padding: 3px 12px; display: flex; gap: 12px; font-size: 12px; }
 details.skips li code { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 55%; }
 details.skips li span { color: var(--dim); }
+/* What a replace would remove: the same list, marked as the thing to read. */
+details.removals { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+details.removals ul { max-height: 320px; }
+details.removals li { align-items: center; }
+details.removals li svg { width: 14px; height: 14px; flex: 0 0 auto; color: var(--warn); }
+details.removals li code { flex: 1 1 auto; }
+details.removals li span { flex: 0 0 auto; }
 .ptree.locked .prow { cursor: default; }
 .ptree.locked .prow:hover { background: none; }
 .card-body-block { display: flex; flex-direction: column; gap: 10px; }

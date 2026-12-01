@@ -1270,6 +1270,15 @@ pub fn dispatch_request(cfg: &Config, stats: StatsFn, head: &Head, body: &mut dy
             return json_response(404, &json!({ "error": "not found", "path": raw_path }))
         }
     };
+    // A trailing slash names the same route. Whatever answered at these paths
+    // before the dashboard did -- a site behind the same host that adds the
+    // slash with a permanent redirect, for one -- can leave that redirect
+    // cached in a browser, which applies it before the request ever leaves;
+    // refusing the slashed path would make a stale redirect a dead page.
+    let path = match path.strip_suffix('/') {
+        Some(p) if !p.is_empty() => p,
+        _ => path,
+    };
 
     if posting != (path == IMPORT_ROUTE) {
         let allow = if path == IMPORT_ROUTE { "Allow: POST" } else { "Allow: GET, HEAD" };
@@ -1380,7 +1389,13 @@ fn route_import(cfg: &Config, q: &Query, head: &Head, body: &mut dyn Read) -> Re
     if p.import && cfg.token.is_none() {
         return refuse(403, "import requires QUANTA_DB_DASHBOARD_TOKEN".into());
     }
-    let spec = match transfer::plan_import(p, &q.get_all("part"), &q.get("mode").unwrap_or_default()) {
+    // `preview=1` checks the archive and reports what the import would do,
+    // writing nothing; a replace then runs only with `expect=<its digest>`.
+    let preview = matches!(q.get("preview").as_deref(), Some("1" | "true"));
+    let expect = q.get("expect").filter(|s| !s.is_empty());
+    let spec = match transfer::plan_import(p, &q.get_all("part"), &q.get("mode").unwrap_or_default())
+        .and_then(|s| s.staged(preview, expect))
+    {
         Ok(s) => s,
         Err((status, detail)) => return refuse(status, detail),
     };
@@ -1433,6 +1448,7 @@ fn route_import(cfg: &Config, q: &Query, head: &Head, body: &mut dyn Read) -> Re
                 let _ = ndjson(w, &v);
             });
             match result {
+                Ok(v) if spec.preview => ndjson(w, &json!({ "phase": "preview", "result": v })),
                 Ok(v) => ndjson(w, &json!({ "phase": "done", "result": v })),
                 Err(v) => ndjson(w, &json!({ "phase": "error", "result": v })),
             }
@@ -2680,6 +2696,7 @@ mod tests {
 
     #[test]
     fn an_import_streams_its_progress_and_ends_with_the_result() {
+        let _one = import_route_tests();
         let (f, root) = transfer_fixture("importroute", Some("t"), true);
         let gz = run_stream(dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/_users&token=t", None));
         std::fs::write(root.join("db/_users/alice/data.json"), b"{}").unwrap();
@@ -2698,6 +2715,53 @@ mod tests {
             r#"{"name":"alice"}"#
         );
         assert!(transfer::ImportLock::try_take().is_some(), "the lock is released with the stream");
+    }
+
+    /// The import lock is process-wide, and the test harness runs tests on
+    /// parallel threads: two tests that import through the route take turns.
+    fn import_route_tests() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn stream_lines(r: Response) -> Vec<Value> {
+        let body = String::from_utf8(run_stream(r)).unwrap();
+        body.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_replace_is_previewed_then_confirmed_with_its_digest() {
+        let _one = import_route_tests();
+        let (f, root) = transfer_fixture("replaceroute", Some("t"), true);
+        let gz = run_stream(dispatch(&f.cfg, stub_stats, "GET", "/api/export?part=db/_users&token=t", None));
+        std::fs::create_dir_all(root.join("db/_users/carol")).unwrap();
+        std::fs::write(root.join("db/_users/carol/data.json"), b"{}").unwrap();
+
+        let r = post(&f, "/api/import?part=db/_users&mode=replace&token=t", Some("application/gzip"), &gz);
+        assert_eq!(r.status, 400, "a replace with no preview is refused before its upload is read");
+
+        let lines = stream_lines(post(&f, "/api/import?part=db/_users&mode=replace&preview=1&token=t", Some("application/gzip"), &gz));
+        let last = lines.last().unwrap();
+        assert_eq!(last["phase"], "preview", "{last}");
+        assert_eq!(last["result"]["removals"][0]["path"], "db/_users/carol");
+        assert!(root.join("db/_users/carol/data.json").exists(), "a preview removes nothing");
+
+        let digest = last["result"]["digest"].as_str().unwrap();
+        let target = format!("/api/import?part=db/_users&mode=replace&expect={digest}&token=t");
+        let lines = stream_lines(post(&f, &target, Some("application/gzip"), &gz));
+        let last = lines.last().unwrap();
+        assert_eq!(last["phase"], "done", "{last}");
+        assert_eq!(last["result"]["removed"], 1);
+        assert!(!root.join("db/_users/carol").exists());
+    }
+
+    #[test]
+    fn a_trailing_slash_names_the_same_route() {
+        let (f, _) = transfer_fixture("slash", None, false);
+        assert_eq!(get(&f, "/api/summary/").0, 200, "a cached slash-adding redirect must not kill the page");
+        assert_eq!(get(&f, "/api/parts/").0, 200);
+        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/app.js/", None).status, 200);
+        assert_eq!(dispatch(&f.cfg, stub_stats, "GET", "/", None).status, 200);
     }
 
     #[test]

@@ -220,6 +220,13 @@ carries the files directly inside it.
   - *Replace* makes each selected part exactly the archive's copy, removing
     what it lacks. It is refused for a part wider than the archive was
     exported at, so an export of `db/_users` can never replace all of `db`.
+    A plain tar has no manifest to hold it to that, so every replace is
+    previewed first: the archive goes up with `preview=1`, nothing is
+    written, and the page lists everything the replace would remove (a
+    directory once, with what is inside it). *Replace now* sends it again
+    with `expect=<the preview's digest>`; if what it would remove has changed
+    since, it is refused with nothing changed, and otherwise it removes that
+    list and nothing more. The API refuses a replace without `expect`.
   - Whatever an import overwrites or removes goes to the trash bin under
     `<unix ts>-import/`, never deleted. The daemon picks the changes up through
     inotify like any other write.
