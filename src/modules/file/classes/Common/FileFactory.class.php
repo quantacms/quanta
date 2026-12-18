@@ -32,12 +32,19 @@ class FileFactory {
       // on a cold tmp/cache — a fresh deploy or a Cache::clear() — until some
       // other code path repopulated it. nodePath() has every lookup layer
       // behind it, so it answers warm or cold.
-      // FALSE (no such node) / NULL (unusable name) must not concatenate into
-      // an absolute path rooted at '/', which is what the old string-append
-      // did whenever the cache lookup missed.
-      $nodepath = $env->nodePath($dir);
-      $file = is_string($nodepath) ? ($nodepath . '/' . urldecode($filename)) : '';
-      if ($file !== '' && is_file($file)) {
+      $file = self::nodeFilePath($env, $dir, urldecode($filename));
+      if ($file !== NULL) {
+        // This runs before any page access check, so it makes its own: a
+        // node's files are as private as the node. Loading a node reads it in
+        // the current language, and the language directories are only
+        // registered by localization_boot(), which has not run yet.
+        $env->sysdir('languages', Localization::$dir_languages);
+        $env->sysdir('translations', Localization::$dir_translations);
+        $node = NodeFactory::load($env, $dir);
+        if (!NodeAccess::check($env, Node::NODE_ACTION_VIEW, array('node' => $node))) {
+          http_response_code(403);
+          exit('403 - Forbidden.');
+        }
         // Request for a file download.
         if (isset($_GET['download'])) {
           header('Pragma: public');
@@ -70,6 +77,97 @@ class FileFactory {
         die("No favicon available.");
       }
     }
+  }
+
+  /**
+   * Resolve a file a request may read from a node's directory.
+   *
+   * The request names a node and a file name. Only a plain file directly in
+   * that node's own directory qualifies: the name may not climb out of it
+   * (REQUEST_URI is split on raw '/' before it is decoded, so an encoded
+   * '%2f' arrives here as a real '/'), and the directory must hold a node
+   * record, since names resolve to any directory under the site, not only
+   * to nodes. A node's record and code files are never served.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param string $node_name
+   *   The name of the node the file belongs to.
+   * @param string $filename
+   *   The decoded file name.
+   *
+   * @return string|null
+   *   The real path of the file, or NULL when it may not be served.
+   */
+  public static function nodeFilePath(Environment $env, $node_name, $filename) {
+    if (!self::isServableFileName($filename)) {
+      return NULL;
+    }
+    // FALSE (no such node) / NULL (unusable name) must not concatenate into
+    // an absolute path rooted at '/'.
+    $nodepath = $env->nodePath($node_name);
+    $dir = is_string($nodepath) && $nodepath !== '' ? realpath($nodepath) : FALSE;
+    if ($dir === FALSE || !is_dir($dir) || !self::isNodeDir($dir)) {
+      return NULL;
+    }
+    $file = realpath($dir . '/' . $filename);
+    if ($file === FALSE || dirname($file) !== $dir || !is_file($file)) {
+      return NULL;
+    }
+    return $file;
+  }
+
+  /**
+   * Check that a requested file name is one a node's directory may serve.
+   *
+   * @param string $filename
+   *   The decoded file name.
+   *
+   * @return bool
+   *   TRUE for a single, plain file name that is not a record or code file.
+   */
+  public static function isServableFileName($filename) {
+    if (!is_string($filename) || $filename === '' || $filename[0] === '.') {
+      return FALSE;
+    }
+    // One name, not a path: no separators, NUL or other control characters.
+    if (preg_match('/[\/\\\\\x00-\x1f\x7f]/', $filename)) {
+      return FALSE;
+    }
+    // The node's records (data.json, data_<lang>.json), its server-side
+    // templates (tpl.html and variants) and anything PHP would include.
+    $private = array(
+      '/^data(_[^.]*)?\.json$/i',
+      '/^tpl.*\.html$/i',
+      '/\.(php\d?|phtml|phar|inc)$/i',
+    );
+    foreach ($private as $pattern) {
+      if (preg_match($pattern, $filename)) {
+        return FALSE;
+      }
+    }
+    return TRUE;
+  }
+
+  /**
+   * Check that a directory holds a node record.
+   *
+   * @param string $dir
+   *   The directory.
+   *
+   * @return bool
+   *   TRUE if the directory has a data.json or a data_<lang>.json.
+   */
+  protected static function isNodeDir($dir) {
+    if (is_file($dir . '/data.json')) {
+      return TRUE;
+    }
+    foreach (scandir($dir) ?: array() as $entry) {
+      if (preg_match('/^data_[^.]*\.json$/', $entry) && is_file($dir . '/' . $entry)) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
