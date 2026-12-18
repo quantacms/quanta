@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Services",
+  "teaser": "From the first pencil drawing to the press check.",
+  "body": "<h2>Visual identity</h2><p>Names, lettering, color palettes and practical guides for the people who will use them.</p><h2>Packaging</h2><p>Range planning, shelf studies, full-size prototypes and files for production.</p><h2>Printed matter</h2><p>Exhibition posters, record sleeves, books and small editions.</p><p>[LINK|title=Start a conversation:contact]</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null
+}

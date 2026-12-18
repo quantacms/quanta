@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Journal",
+  "teaser": "Notes from the studio.",
+  "body": "<p>Notes from the studio.</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null
+}

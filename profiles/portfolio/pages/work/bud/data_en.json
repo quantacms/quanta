@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Bud",
+  "teaser": "Retail identity, Packaging",
+  "body": "<p>A flower shop asked us to make the trip home part of the gift. A single flower fills the face of the bag, with space above it for the real stems.</p><p>We kept the mark simple enough to stamp onto the smallest price tag. On the large bags, the same rounded forms stretch right to the folds.</p>",
+  "author": "administrator",
+  "timestamp": 1752919200,
+  "status": "node-status-published",
+  "thumbnail": "bud.jpg",
+  "files": [
+    "bud.jpg"
+  ]
+}
