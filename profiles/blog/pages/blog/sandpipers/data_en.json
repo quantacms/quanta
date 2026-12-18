@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Footprints in the salt",
+  "teaser": "Following a flock of sandpipers across the sand before the water wipes the slate clean.",
+  "body": "<p>The best way to see a sandpiper here is to look for a line of tiny arrows in the wet sand. Follow the line until something the colour of the beach moves.</p><p>This morning there were nine of them. They ran in a loose row at the edge of each wave and stopped together as though one bird had pulled a string.</p><h2>The walk back</h2><p>I turned around at the creek. The water had already covered the first set of tracks. On the strip of sand that was left, nine new sets of arrows pointed the other way.</p>",
+  "author": "administrator",
+  "timestamp": 1727092800,
+  "status": "node-status-published",
+  "thumbnail": "sandpipers.png",
+  "files": [
+    "sandpipers.png"
+  ]
+}

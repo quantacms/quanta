@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+{VARIABLE|set=Tidebound:site_name}
+<html lang="[LANGUAGE]">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    [META_DATA]
+    [CSS|runlast]
+    [CSS|runlast|refresh|external:/assets/css/journal.css]
+    <title>[TITLE] · {VARIABLE:site_name}</title>
+  </head>
+  <body class="journal [BODY_CLASSES]">
+    <a class="skip" href="#reading">Skip to content</a>
+    [MESSAGES]
+    <header class="masthead">
+      <div class="wordmark">
+        <svg aria-hidden="true" width="45" height="40" viewBox="0 0 45 40" fill="none">
+          <path fill="var(--accent)" d="M9 21a13.5 13.5 0 0 1 27 0Z"/>
+          <path stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M2 25q5 -3 10 0t10 0t10 0t10 0M6 31q4 -2.4 8 0t8 0t8 0t8 0"/>
+        </svg>
+        [LINK|title={VARIABLE:site_name}:home]
+      </div>
+      <nav aria-label="Main">
+        [LINK|title=Journal:home]
+        [LINK|title=Archive:blog]
+        [LINK|title=About:about]
+      </nav>
+    </header>
+    [MAIN|id=reading]
+    <footer class="colophon">
+      <span>{VARIABLE:site_name} · Powered by Quanta CMS</span>
+      <a href="#reading">Back to top ↑</a>
+    </footer>
+    [JS|runlast]
+  </body>
+</html>

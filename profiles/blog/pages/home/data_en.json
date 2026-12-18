@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Journal",
+  "teaser": "Field notes from the coast",
+  "body": "",
+  "author": "administrator",
+  "timestamp": 1726315200,
+  "status": "node-status-published",
+  "thumbnail": null
+}

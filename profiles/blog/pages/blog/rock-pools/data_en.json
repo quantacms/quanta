@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "A forest in a rock pool",
+  "teaser": "Get down close to the water and a fringe of brown weed becomes a canopy.",
+  "body": "<p>The pool is hardly wider than my hat. I found it by noticing a little patch of reflected sky at the bottom of a crack in the rocks.</p><p>A wave had just gone over the lip. Under the surface a stand of kelp was moving very slowly, each blade passing the motion to its neighbour.</p><h2>Under the leaves</h2><p>I stayed still long enough for a shrimp to come out of the shade. It was almost perfectly clear. For a moment all I could see were two black dots making their way across a forest floor.</p>",
+  "author": "administrator",
+  "timestamp": 1726315200,
+  "status": "node-status-published",
+  "thumbnail": "kelp.png",
+  "files": [
+    "kelp.png"
+  ]
+}
