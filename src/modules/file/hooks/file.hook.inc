@@ -241,7 +241,38 @@ function file_file_operations_form_after_submit($env, $vars){
 	$img_name = $form_state->getData('img');
 	$img_key = $form_state->getData('img_key');
 	$current_url = $form_state->getData('current_url');
-	$node = \Quanta\Common\NodeFactory::load($env,$node_name);
+  $refuse = function ($code, $message) use ($action, $img_name) {
+    http_response_code($code);
+    exit(json_encode(array(
+      'success' => FALSE,
+      'img' => $img_name,
+      'action_type' => $action,
+      'shadowErrors' => json_encode(array('error-message' => $message)),
+    )));
+  };
+  // It changes a node and deletes its files, so only a POST sent as an
+  // XMLHttpRequest, as the form's script sends it: a page on another site
+  // can send neither without a CORS preflight that is never granted.
+  $xhr = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) == 'xmlhttprequest';
+  if ($_SERVER['REQUEST_METHOD'] != 'POST' || !$xhr) {
+    header('Allow: POST');
+    $refuse(405, 'Method not allowed');
+  }
+  // Only a logged-in editor of the node, as the FILE_OPERATIONS tag that
+  // offers these actions requires. The node is saved in the neutral
+  // language, so it is loaded in it too, without falling back to a
+  // translation that would then be written over the neutral record.
+  $node = (is_string($node_name) && $node_name !== '') ? NodeFactory::load($env, $node_name, Localization::LANGUAGE_NEUTRAL, TRUE, 'Node', FALSE) : NULL;
+  $can_edit = $node !== NULL && $node->exists && !$node->isForbidden() && !UserFactory::current($env)->isAnonymous()
+    && NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $node));
+  if (!$can_edit) {
+    $refuse(403, 'Forbidden');
+  }
+  // And only on one of its attachments: never a path, the node's record,
+  // a template, code or a hidden file.
+  if (!FileObject::isDeletableFileName($img_name) || !is_file($node->getPath() . '/' . $img_name)) {
+    $refuse(400, 'Image file does not exist on the server');
+  }
 	$img_path = $node->getPath() . '/' . $img_name;
 	$node_files = !empty($node->getAttributeJSON('files')) ? $node->getAttributeJSON('files') : array();
 	$node_files = !is_array($node_files) ? array($node_files) : $node_files;
@@ -269,8 +300,21 @@ function file_file_operations_form_after_submit($env, $vars){
 					if($node->getThumbnail() == $img_name){
 						$node->setThumbnail(null);
 					}
-          if(!empty($node->json->{$img_key})){
+          // The form may name the field that holds the image, as a name or
+          // a list of names. Only this image is taken out of it: a field that
+          // holds anything else, such as the node's permissions, is kept.
+          $img_field = (is_string($img_key) && $img_key !== '' && isset($node->json->{$img_key})) ? $node->json->{$img_key} : NULL;
+          if ($img_field === $img_name) {
             $node->removeAttributeJSON($img_key);
+          } elseif (is_array($img_field) && in_array($img_name, $img_field, TRUE)) {
+            $img_field = array_values(array_filter($img_field, function ($file) use ($img_name) {
+              return $file !== $img_name;
+            }));
+            if (empty($img_field)) {
+              $node->removeAttributeJSON($img_key);
+            } else {
+              $node->setAttributeJSON($img_key, $img_field);
+            }
           }
 					$node->setLanguage(\Quanta\Common\Localization::LANGUAGE_NEUTRAL);
 					$node->save();

@@ -18,7 +18,9 @@ class MetaData extends Qtag {
     foreach ($meta as $meta_name => $meta_content) {
       $properties = array();
       foreach ($meta_content as $type => $value) {
-        $properties[] = $type . '="' . $value . '"';
+        // Values come from content (titles, teasers, a node's thumbnail):
+        // they are text in an attribute, never markup.
+        $properties[] = $type . '="' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8', FALSE) . '"';
       }
       if (strpos($meta_name, ':') > 0) {
 	      $use = 'property';
