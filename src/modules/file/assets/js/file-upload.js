@@ -213,13 +213,19 @@ var refreshFileActions = function (fileElement, justView = false, deleteAction =
 
     // Initialize file delete buttons.
     $('.delete-file').on('click', function () {
-      var filepath = $(this).parents('li').find('.file-link').data('filename');
+      var filelink = $(this).parents('li').find('.file-link');
+      var filepath = filelink.data('filename');
       var parent = $(this).closest('li');
       if (confirm('Are you sure you want to delete this file? \n' + filepath)) {        
         var node_name = ($(this).closest('.list').data('node'));
+        var delete_url = "/" + node_name + "/?file_delete=" + filepath;
+        // A file not saved yet waits in the form's upload directory.
+        if (filelink.data('filenew') != undefined) {
+          delete_url += '&tmp_upload_dir=' + encodeURIComponent($('#tmp_files_dir').val());
+        }
 
         $.ajax({
-          url: "/" + node_name + "/?file_delete=" + filepath,
+          url: delete_url,
           success: function () {
             parent.fadeOut('slow');
           },

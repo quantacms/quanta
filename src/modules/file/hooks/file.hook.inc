@@ -69,11 +69,12 @@ function file_init(Environment $env, array $vars) {
       FileObject::deleteFile($node, $file_name);
     }
     else{
-      // Delete the file from static folder
-      $tmp_dir = $env->dir['tmp_files'] . '/' . $node->getData('tmp_files_dir');
-      if (is_dir($tmp_dir)){
-        $tmp_file_path = $tmp_dir . '/' . $file_name;
-        unlink($tmp_file_path);
+      // Delete a file still waiting in the form's upload directory. A new
+      // node's form names it: the new node has no page to ask from.
+      $tmp_dir_name = isset($_REQUEST['tmp_upload_dir']) ? $_REQUEST['tmp_upload_dir'] : $node->getTmpFilesDir();
+      $tmp_dir = FileObject::uploadDirPath($env, $tmp_dir_name);
+      if ($tmp_dir !== NULL && FileObject::canUploadTo($env, $tmp_dir_name) && is_file($tmp_dir . '/' . $file_name)) {
+        unlink($tmp_dir . '/' . $file_name);
       }
     }
     exit();

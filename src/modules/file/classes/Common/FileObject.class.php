@@ -10,6 +10,10 @@ class FileObject extends DataContainer {
   const FILE_RENDER_NAME = 'file_render_text';
   const FILE_RENDER_LINK = 'file_render_link';
   const FILE_RENDER_PATH = 'file_render_path';
+  // Session key of the upload directories issued to this session.
+  const UPLOAD_DIRS_SESSION_KEY = 'file_upload_dirs';
+  // How many upload directories a session keeps; the oldest are forgotten.
+  const UPLOAD_DIRS_MAX = 50;
   /** @var string $name */
   public $name;
   /** @var string $filename */
@@ -315,14 +319,109 @@ class FileObject extends DataContainer {
   }
 
   /**
+   * The upload directory for a node's form, in this session.
+   *
+   * A form's uploads wait in a temporary directory until the node is saved.
+   * The server names it, at random, for one node and the session that was
+   * shown the node's form, and remembers that in the session. A request then
+   * names it only by that name, which other sessions can neither guess nor
+   * use, never by a path.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param Node $node
+   *   The node being edited, or the new node being added.
+   *
+   * @return string|null
+   *   The directory's name, or NULL without a session.
+   */
+  public static function uploadDirFor(Environment $env, Node $node) {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+      return NULL;
+    }
+    // A new node has no name yet: its uploads belong to where it is added.
+    $father = $node->getFather();
+    $owner = $node->isNew()
+      ? array('father' => ($father instanceof Node) ? $father->getName() : NULL)
+      : array('node' => $node->getName());
+    $issued = self::issuedUploadDirs();
+    $name = array_search($owner, $issued, TRUE);
+    if ($name !== FALSE) {
+      return (string) $name;
+    }
+    $name = bin2hex(random_bytes(16));
+    $issued[$name] = $owner;
+    $_SESSION[self::UPLOAD_DIRS_SESSION_KEY] = array_slice($issued, -self::UPLOAD_DIRS_MAX, NULL, TRUE);
+    return $name;
+  }
+
+  /**
+   * The path of an upload directory this session was issued.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param mixed $name
+   *   The directory's name, as a request gave it.
+   *
+   * @return string|null
+   *   The directory's path, or NULL if this session wasn't issued that name.
+   */
+  public static function uploadDirPath(Environment $env, $name) {
+    if (!is_string($name) || !preg_match('/^[0-9a-f]{32}$/', $name) || !isset(self::issuedUploadDirs()[$name])) {
+      return NULL;
+    }
+    return $env->dir['tmp_files'] . '/' . $name;
+  }
+
+  /**
+   * Whether the current user may put files in an upload directory.
+   *
+   * Checked again on every upload, not only when the form was shown: access
+   * can change, and the form is not the only way to send a request.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param string $name
+   *   The directory's name.
+   *
+   * @return bool
+   *   TRUE with edit access to its node, or add access where a new node is
+   *   being added.
+   */
+  public static function canUploadTo(Environment $env, $name) {
+    if (self::uploadDirPath($env, $name) === NULL) {
+      return FALSE;
+    }
+    $owner = self::issuedUploadDirs()[$name];
+    if (!empty($owner['node'])) {
+      $node = NodeFactory::load($env, $owner['node']);
+      return $node->exists && NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $node));
+    }
+    if (!empty($owner['father'])) {
+      $father = NodeFactory::load($env, $owner['father']);
+      return $father->exists && NodeAccess::check($env, Node::NODE_ACTION_ADD, array('node' => $father));
+    }
+    return FALSE;
+  }
+
+  /**
+   * The upload directories this session was issued.
+   *
+   * @return array
+   *   Owners, keyed by directory name.
+   */
+  protected static function issuedUploadDirs() {
+    $issued = isset($_SESSION[self::UPLOAD_DIRS_SESSION_KEY]) ? $_SESSION[self::UPLOAD_DIRS_SESSION_KEY] : NULL;
+    return is_array($issued) ? $issued : array();
+  }
+
+  /**
    * Check the uploads being made to a node.
-   * TODO: move access check in access hook.
    *
    * @param Environment $env
    *   The Environment.
    */
   public static function checkUploads($env) {
-    // TODO: restore some kind of access check.
     $allowed = array(
       'png',
       'jpg',
@@ -350,9 +449,13 @@ class FileObject extends DataContainer {
       'webp'
     );
 
-    // Create a temporary upload directory.
-    $upload_dir = ($env->dir['tmp_files'] . '/' . $_REQUEST['tmp_upload_dir']);
-
+    $dir_name = isset($_REQUEST['tmp_upload_dir']) ? $_REQUEST['tmp_upload_dir'] : NULL;
+    if (!self::canUploadTo($env, $dir_name)) {
+      http_response_code(403);
+      echo '{"status":"error"}';
+      exit;
+    }
+    $upload_dir = self::uploadDirPath($env, $dir_name);
     if (!is_dir($upload_dir)) {
       mkdir($upload_dir, 0755, TRUE);
     }
@@ -366,8 +469,14 @@ class FileObject extends DataContainer {
           echo '{"status":"error"}';
           exit;
         }
+        // An upload never replaces a file: not one already waiting here.
+        $target = $upload_dir . '/' . $filename . '.' . $extension;
+        if ($filename === '' || file_exists($target)) {
+          echo '{"status":"error"}';
+          exit;
+        }
         // Move the uploaded file to the temporary directory..
-        if (move_uploaded_file($uploaded_file['tmp_name'], $upload_dir . '/' . $filename . '.' . $extension)) {
+        if (move_uploaded_file($uploaded_file['tmp_name'], $target)) {
           echo '{"status":"success"}';
           exit;
         }
