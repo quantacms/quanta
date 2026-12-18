@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "A sail in the narrows",
+  "teaser": "On a windless afternoon the little red boat took an hour to cross the bay.",
+  "body": "<p>I first spotted the boat through the gap between two washing lines. It had a white sail and a hull painted the same red as the post box on the quay.</p><p>I went inside to make lunch. When I came out, the sail was still in the gap. Only the angle of the boom had changed.</p><h2>A small gust</h2><p>A few dark seams appeared on the surface of the bay. One of them reached the boat, the sail filled, and in a minute it had passed beyond the last white sheet. I had been watching for nearly an hour.</p>",
+  "author": "administrator",
+  "timestamp": 1727870400,
+  "status": "node-status-published",
+  "thumbnail": "sailboat.png",
+  "files": [
+    "sailboat.png"
+  ]
+}

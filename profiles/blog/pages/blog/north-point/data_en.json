@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "The last light on North Point",
+  "teaser": "A walk out to the lighthouse at dusk, just in time to watch the keeper turn the day over to the sea.",
+  "body": "<p>The path ends a little short of the tower. A white line on the rock marks the spot where the last stretch of fence went into the sea. I put the thermos down on the safe side and waited.</p><p>A key turned in the little green door below the lantern. The keeper came out with a rag in his hand and wiped a single pane of glass. It looked, from where I sat, like a completely unnecessary thing to do.</p><h2>Between flashes</h2><p>Then the lamp came on. For a second the whole top of the tower was the colour of the peel of an orange. A bar of light travelled across the water and came back eleven seconds later.</p><p>By the time I packed up, I knew the interval well enough to walk the first bend of the path in the dark and have the light find me at the gate.</p>",
+  "author": "administrator",
+  "timestamp": 1728734400,
+  "status": "node-status-published",
+  "thumbnail": "lighthouse.png",
+  "files": [
+    "lighthouse.png"
+  ]
+}

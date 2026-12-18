@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "About this journal",
+  "teaser": "A small record of the changing coast.",
+  "body": "<p>At the end of the street is a set of stone steps. In winter they go straight into the sea. In summer they lead to a small beach, a good place to sit with a pencil and a flask of tea.</p><p>These pages began as a way of remembering what I saw from the steps. A boat arriving with only one oar. A gull with a bent foot. The same rocks looking different every morning.</p><p>You can start with the [LINK|title=latest entries:home] or look through the [LINK|title=archive:blog].</p>",
+  "author": "administrator",
+  "timestamp": 1726315200,
+  "status": "node-status-published",
+  "thumbnail": null
+}
