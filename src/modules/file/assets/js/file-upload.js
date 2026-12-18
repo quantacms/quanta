@@ -226,6 +226,7 @@ var refreshFileActions = function (fileElement, justView = false, deleteAction =
 
         $.ajax({
           url: delete_url,
+          type: 'POST',
           success: function () {
             parent.fadeOut('slow');
           },
