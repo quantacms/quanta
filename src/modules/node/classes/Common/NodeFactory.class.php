@@ -559,9 +559,10 @@
               $node->setTimestamp($datetime > 0 ? $datetime : time());
             }
             // Also setup the temporary file directory for the upload: only
-            // one issued to this session, as anything else names any path.
+            // one issued to this session for this node, as anything else
+            // names any path, or another node's uploads.
             if (isset($form_data['tmp_files_dir'])) {
-              $tmp_files_dir = FileObject::uploadDirPath($env, $form_data['tmp_files_dir']) !== NULL ? $form_data['tmp_files_dir'] : NULL;
+              $tmp_files_dir = FileObject::uploadDirIsFor($env, $form_data['tmp_files_dir'], $node) ? $form_data['tmp_files_dir'] : NULL;
               $node->setData('tmp_files_dir', $tmp_files_dir);
             }
             if (isset($form_data['files_count'])) {

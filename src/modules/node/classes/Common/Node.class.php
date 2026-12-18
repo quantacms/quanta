@@ -306,15 +306,10 @@ class Node extends JSONDataContainer implements Cacheable {
    */
   public function load($force = FALSE) {
     // TODO: following code should not be here. Moved from former hook node load.
-    // When saving a node, select the upload directory its form was given:
-    // only one issued to this session, as anything else would name any path.
-    // Otherwise getTmpFilesDir() issues one when a form asks for it.
-    $tmp_files_dir = NULL;
-    if (!empty($_REQUEST['json']) && ($json = json_decode($_REQUEST['json'])) && isset($json->tmp_files_dir->value) && is_array($json->tmp_files_dir->value)) {
-      $tmp_files_dir = end($json->tmp_files_dir->value);
-    }
-    $this->setData('tmp_files_dir', FileObject::uploadDirPath($this->env, $tmp_files_dir) !== NULL ? $tmp_files_dir : NULL);
-
+    // The upload directory is not read from the request here: every node
+    // built during a request would take it, and any of them saved would move
+    // its files in. An add or edit sets it, once authorized; otherwise
+    // getTmpFilesDir() issues one when a form asks for it.
     if (!empty($_REQUEST['json']) && ($json = json_decode($_REQUEST['json'])) && isset($json->files_count)) {
       $this->setData('files_count', $json->files_count->value);
     }

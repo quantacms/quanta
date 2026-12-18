@@ -374,6 +374,32 @@ class FileObject extends DataContainer {
   }
 
   /**
+   * Whether an upload directory this session was issued is a node's.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param mixed $name
+   *   The directory's name, as a request gave it.
+   * @param Node $node
+   *   The node being saved.
+   *
+   * @return bool
+   *   TRUE if it was issued for the node's form, or for adding a node where
+   *   this one is.
+   */
+  public static function uploadDirIsFor(Environment $env, $name, Node $node) {
+    if (self::uploadDirPath($env, $name) === NULL) {
+      return FALSE;
+    }
+    $owner = self::issuedUploadDirs()[$name];
+    if (!empty($owner['node'])) {
+      return $owner['node'] === $node->getName();
+    }
+    $father = $node->getFather();
+    return !empty($owner['father']) && ($father instanceof Node) && $owner['father'] === $father->getName();
+  }
+
+  /**
    * Whether the current user may put files in an upload directory.
    *
    * Checked again on every upload, not only when the form was shown: access

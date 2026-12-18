@@ -146,9 +146,13 @@ function file_node_after_save(Environment $env, array &$vars) {
   /** @var Node $node */
   $node = $vars['node'];
   $uploaded_files = array();
-	if (!empty($node->getData('tmp_files_dir'))) {
-  $tmp_dir = $env->dir['tmp_files'] . '/' . $node->getData('tmp_files_dir');
-  if (is_dir($tmp_dir)) {
+  // Only a directory this session was issued for this node, and only for a
+  // user who may still upload to it: a save is not always an authorized
+  // add or edit of the node, and the files get published in it.
+  $tmp_dir_name = $node->getData('tmp_files_dir');
+  if (FileObject::uploadDirIsFor($env, $tmp_dir_name, $node) && FileObject::canUploadTo($env, $tmp_dir_name)) {
+  $tmp_dir = FileObject::uploadDirPath($env, $tmp_dir_name);
+  if (is_dir($tmp_dir) && !is_link($tmp_dir)) {
     $tmp_files = $env->scanDirectory($tmp_dir);
     foreach ($tmp_files as $file) {
       $tmp_file_path = $tmp_dir . '/' . $file;
@@ -158,7 +162,7 @@ function file_node_after_save(Environment $env, array &$vars) {
       if (!$fileobj->isPublic()) {
         new Message($env, t('The file <b>!file</b> has an invalid name and could not be uploaded. Please use a different name.', array('!file' => $file)), \Quanta\Common\Message::MESSAGE_WARNING);
       }
-      elseif (is_file($tmp_file_path)) {
+      elseif (is_file($tmp_file_path) && !is_link($tmp_file_path)) {
         $normalize_file_path = Api::normalizeFilePath($file);
         copy($tmp_file_path, $node->path . '/' . $normalize_file_path);
         $uploaded_files []= $normalize_file_path;
