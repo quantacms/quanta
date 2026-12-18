@@ -1,0 +1,15 @@
+{
+  "title": "Two lines in the sand",
+  "teaser": "A night of wind left two neat rows of gifts along the beach.",
+  "body": "<p>The lower line was dark with wet kelp. Higher up, caught against the dune grass, the sea had left a scattering of pale shells and one yellow pencil.</p><p>Yesterday I walked this way with an empty pocket and a notebook full of blank pages. This morning I had something to write with.</p>",
+  "author": "administrator",
+  "timestamp": 1770206400,
+  "thumbnail": null,
+  "status": "node-status-published",
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  }
+}
