@@ -554,17 +554,50 @@ class FileObject extends DataContainer {
   }
 
   /**
-   * Request the deletion of a file.
-   * TODO: move access check.
+   * Whether a name may be deleted from a node's directory.
    *
-   * @param $node
-   * @param $file string
+   * Only a node's attachments: never its record, its templates or code, nor
+   * a hidden file, and only a plain name, never a path.
+   *
+   * @param mixed $name
+   *   The file's name, as a request gave it.
+   *
+   * @return bool
+   *   TRUE if it names an attachment.
+   */
+  public static function isDeletableFileName($name) {
+    if (!is_string($name) || $name === '' || $name[0] === '.' || preg_match('/[\/\\\\\x00-\x1f\x7f]/', $name)) {
+      return FALSE;
+    }
+    foreach (array('/^data(_[^.]*)?\.json/i', '/^tpl.*\.html$/i', '/\.(php\d?|phtml|phar|inc)$/i') as $kept) {
+      if (preg_match($kept, $name)) {
+        return FALSE;
+      }
+    }
+    return TRUE;
+  }
+
+  /**
+   * Delete one of a node's attachments.
+   *
+   * @param Node $node
+   *   The node.
+   * @param string $file
+   *   The file's name.
+   *
+   * @return bool
+   *   TRUE if it was deleted; FALSE if the name is not an attachment, the
+   *   file is missing, or the current user may not edit the node.
    */
   public static function deleteFile($node, $file) {
+    if (!$node->exists || !self::isDeletableFileName($file) || !is_file($node->path . '/' . $file)) {
+      return FALSE;
+    }
     if (!NodeAccess::check($node->env, Node::NODE_ACTION_EDIT, array('node' => $node))) {
       new Message($node->env, t('Error: you have no permissions to delete files in this node'), Message::MESSAGE_ERROR);
+      return FALSE;
     }
-    unlink($node->path . '/' . $file);
+    return unlink($node->path . '/' . $file);
   }
 
    /**

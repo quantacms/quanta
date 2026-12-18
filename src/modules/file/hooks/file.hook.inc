@@ -60,22 +60,43 @@ function file_init(Environment $env, array $vars) {
   // There is a request to delete a file.
   // TODO: move in actions / factory?
   if (isset($_REQUEST[\Quanta\Common\Node::NODE_ACTION_DELETE_FILE])) {
-    $node = NodeFactory::current($env);
-    $split_file_to_delete = explode('/', $_REQUEST[\Quanta\Common\Node::NODE_ACTION_DELETE_FILE]);
-    $file_name = $split_file_to_delete[count($split_file_to_delete) - 1];
-    $file_path = $node->path .'/'. $file_name;
-    // Check if file exists in the node
-    if (file_exists($file_path)){
-      FileObject::deleteFile($node, $file_name);
+    // It deletes, so only a POST sent as an XMLHttpRequest: a page on another
+    // site can send neither without a CORS preflight that is never granted.
+    $xhr = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) == 'xmlhttprequest';
+    if ($_SERVER['REQUEST_METHOD'] != 'POST' || !$xhr) {
+      http_response_code(405);
+      header('Allow: POST');
+      exit();
     }
-    else{
-      // Delete a file still waiting in the form's upload directory. A new
-      // node's form names it: the new node has no page to ask from.
-      $tmp_dir_name = isset($_REQUEST['tmp_upload_dir']) ? $_REQUEST['tmp_upload_dir'] : $node->getTmpFilesDir();
-      $tmp_dir = FileObject::uploadDirPath($env, $tmp_dir_name);
-      if ($tmp_dir !== NULL && FileObject::canUploadTo($env, $tmp_dir_name) && is_file($tmp_dir . '/' . $file_name)) {
-        unlink($tmp_dir . '/' . $file_name);
+    $node = NodeFactory::current($env);
+    $file_name = $_REQUEST[\Quanta\Common\Node::NODE_ACTION_DELETE_FILE];
+    if (is_string($file_name)) {
+      $split_file_to_delete = explode('/', $file_name);
+      $file_name = $split_file_to_delete[count($split_file_to_delete) - 1];
+    }
+    if (!FileObject::isDeletableFileName($file_name)) {
+      http_response_code(400);
+      exit();
+    }
+    // A file of the node.
+    if ($node->exists && is_file($node->path . '/' . $file_name)) {
+      if (!FileObject::deleteFile($node, $file_name)) {
+        http_response_code(403);
       }
+      exit();
+    }
+    // A file still waiting in the form's upload directory. A new node's form
+    // names it: the new node has no page to ask from.
+    $tmp_dir_name = isset($_REQUEST['tmp_upload_dir']) ? $_REQUEST['tmp_upload_dir'] : $node->getTmpFilesDir();
+    $tmp_dir = FileObject::uploadDirPath($env, $tmp_dir_name);
+    if ($tmp_dir === NULL || !is_file($tmp_dir . '/' . $file_name)) {
+      http_response_code(404);
+    }
+    elseif (!FileObject::canUploadTo($env, $tmp_dir_name)) {
+      http_response_code(403);
+    }
+    else {
+      unlink($tmp_dir . '/' . $file_name);
     }
     exit();
   }
