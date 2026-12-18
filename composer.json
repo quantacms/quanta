@@ -14,6 +14,8 @@
         "squizlabs/php_codesniffer": "^3.0"
     },
     "scripts": {
+        "cs:check": "phpcs --standard=.phpcs.xml",
+        "cs:test": "sh tests/pre-push.sh",
         "post-install-cmd": [
             "git config core.hooksPath .githooks",
             "find ./sites -type d -name .git -exec dirname {} \\; | xargs -I {} rm -rf {}/.git/hooks",

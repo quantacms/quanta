@@ -8,8 +8,7 @@
     <!-- Exclude specific files/folders test -->
     <exclude-pattern>*/tests/*</exclude-pattern>
 
-    <rule ref="PSR1"/>
-    <rule ref="PSR2"/>
+    <arg name="extensions" value="php,inc"/>
     <rule ref="PSR12"/>
 
     <rule ref="Generic.Files.LineLength">
@@ -21,8 +20,5 @@
 
     <!-- Ignore warnings, show only errors -->
     <arg value="n"/>
-
-    <!-- Show progress -->
-    <arg value="p"/>
 
 </ruleset>
