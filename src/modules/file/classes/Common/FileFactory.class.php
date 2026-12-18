@@ -114,7 +114,9 @@ class FileFactory {
     if ($file === FALSE || dirname($file) !== $dir || !is_file($file)) {
       return NULL;
     }
-    return $file;
+    // The name is checked again on the resolved file: a link in the node's
+    // directory may carry a harmless name and point at its record.
+    return self::isServableFileName(basename($file)) ? $file : NULL;
   }
 
   /**
@@ -134,10 +136,11 @@ class FileFactory {
     if (preg_match('/[\/\\\\\x00-\x1f\x7f]/', $filename)) {
       return FALSE;
     }
-    // The node's records (data.json, data_<lang>.json), its server-side
+    // The node's records (data.json, data_<lang>.json, and the copies written
+    // beside them, such as data.json.tmp.<pid> during a save), its server-side
     // templates (tpl.html and variants) and anything PHP would include.
     $private = array(
-      '/^data(_[^.]*)?\.json$/i',
+      '/^data(_[^.]*)?\.json/i',
       '/^tpl.*\.html$/i',
       '/\.(php\d?|phtml|phar|inc)$/i',
     );
