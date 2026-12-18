@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Work",
+  "teaser": "A selection of identities, printed matter and packaging.",
+  "body": "<p>A selection of identities, printed matter and packaging.</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null
+}

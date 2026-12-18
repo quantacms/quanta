@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="[LANGUAGE]">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    [META_DATA]
+    [CSS|runlast]
+    [CSS|runlast|refresh|external:/assets/css/portfolio.css]
+    [CSS|runlast|refresh|external|filter_node=appearance|filter=teaser@night:/assets/css/night.css]
+    <title>[TITLE]</title>
+  </head>
+  <body class="folio [BODY_CLASSES]">
+    <a class="skip" href="#content">Skip to content</a>
+    [MESSAGES]
+    [MENU|id=editor-tools|filter=current_user_role@admin|links={ADD|title=New project:work}---{ADD|title=New post:blog}---{EDIT|title=Edit page}---{EDIT|title=Appearance|components=node_edit,node_form:appearance}]
+    <header class="mast">
+      <div class="mark">
+        <svg aria-hidden="true" width="40" height="34" viewBox="0 0 40 34" fill="currentColor">
+          <path d="M0 10 19 0v9L0 19zm0 12L19 12v12L0 34zm21-22 19 10v9L21 9zm0 12 14 7v9l-14-7z"/>
+        </svg>
+        [LINK:home]
+      </div>
+      <nav aria-label="Main">
+        [LINK:work]
+        [LINK:about]
+        [LINK:services]
+        [LINK:partners]
+        [LINK:blog]
+        [LINK:contact]
+      </nav>
+    </header>
+    [MAIN|id=content]
+    <footer class="foot">
+      [LINK:home]
+      [LOGIN]
+      <a href="#content">Back to top ↑</a>
+    </footer>
+    [JS|runlast]
+  </body>
+</html>

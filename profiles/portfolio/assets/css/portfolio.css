@@ -1,0 +1,146 @@
+/* The Appearance node switches palettes. These tokens also work on their own. */
+body.folio {
+  --paper: #faf9f5;
+  --ink: #20201c;
+  --muted: #585953;
+  --line: #bdbdb4;
+  --accent: #b43313;
+  --display: Georgia, 'Times New Roman', serif;
+  --sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.5 var(--sans);
+  overflow-wrap: anywhere;
+  margin: 0 auto;
+  padding-inline: 5%;
+  max-width: 1440px;
+  box-sizing: content-box;
+}
+.folio a { color: inherit; text-underline-offset: .22em; }
+.folio a:hover { color: var(--accent); text-decoration: underline; }
+.folio :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.folio .skip:not(:focus) { position: absolute; clip-path: inset(50%); }
+.folio .mast, .folio .mark, .folio .mast nav, .folio .section-line,
+.folio .foot, .folio #editor-tools ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.folio #editor-tools ul {
+  margin: 0;
+  padding: .5rem;
+  list-style: none;
+  background: var(--ink);
+  color: var(--paper);
+}
+.folio #editor-tools a:hover { color: inherit; }
+.folio .mast { padding: 1.25rem 0; border-bottom: 1px solid var(--ink); }
+.folio .mark { gap: .55rem; font: bold 2rem/1 var(--sans); letter-spacing: -.06em; }
+.folio .mark svg { color: var(--accent); }
+.folio .mast a, .folio .foot a, .folio .section-line a, .folio #editor-tools a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.folio .mast nav { gap: 0 clamp(.875rem, 2.4vw, 2.6rem); }
+.folio .mast nav a:is(.link-active, .link-lineage-active, :hover),
+.folio .foot a:hover, .folio .section-line a:hover { text-decoration: underline; }
+.folio .link-contact::after { content: '↗'; margin-inline-start: .35em; }
+.folio .foot { border-top: 1px solid var(--ink); padding: 1.5rem 0; }
+.folio .foot .link-home { font-size: 1.35rem; font-weight: bold; letter-spacing: -.04em; }
+
+.folio main { display: block; min-height: 62vh; margin: clamp(2rem, 4.2vw, 5rem) 0 5rem; }
+.folio h1, .folio h2, .folio h3 { color: inherit; margin: 0; text-align: left; }
+.folio h1 {
+  font: normal clamp(3rem, 6.3vw, 6.25rem)/.99 var(--display);
+  letter-spacing: -.055em;
+  text-wrap: balance;
+}
+.folio .intro { gap: 1.5rem 0; align-items: end; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.folio .intro h1 { grid-column: 1 / 9; max-width: 17ch; }
+.folio .intro > div { grid-column: 10 / 13; }
+.folio .intro p, .folio .heading p {
+  font: normal clamp(1rem, 1.4vw, 1.32rem)/1.4 var(--sans);
+  margin: 0 0 .25em;
+  max-width: 33ch;
+}
+.folio .section-line { margin: clamp(2.25rem, 4.5vw, 5rem) 0 .35rem; }
+.folio .section-line h2, .folio .section-line a, .folio .scope {
+  font: bold .82rem/1.35 var(--sans);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.folio .section-line h2::before {
+  display: inline-block;
+  content: '';
+  width: .7em;
+  height: .7em;
+  background: var(--accent);
+  margin-right: .7em;
+  border-radius: 50%;
+}
+.folio .heading { margin-bottom: 2.5rem; }
+.folio .heading h1 { margin-bottom: .3em; }
+
+/* Use Quanta's own child lists for both the gallery and journal. */
+.folio .list-blog { display: grid; margin: 0; padding: 0; gap: 2.75rem 2vw; }
+.folio .projects:has(article) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.folio .list-blog-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  align-content: start;
+  min-width: 0;
+  gap: .8rem 1rem;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+}
+.folio .blog-preview { display: contents; }
+.folio .blog-thumb { grid-row: 1; grid-column: 1 / -1; overflow: hidden; }
+.folio .blog-thumb:not(:has(img)), .folio .blog-date, .folio .blog-actions, .folio .art:empty { display: none; }
+.folio .thumb a, .folio .blog-thumb img, .folio .art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.folio .thumb a:focus-visible { outline-offset: -5px; }
+.folio .blog-title h3 { font: bold 1.5rem/1.2 var(--sans); letter-spacing: -.04em; }
+.folio .blog-title a { text-decoration: none; }
+.folio .blog-title a:hover { text-decoration: underline; }
+.folio .blog-teaser { color: var(--muted); font-size: .95rem; }
+.folio .projects article:not(:has(img)) { padding-top: 1rem; border-top: 1px solid var(--line); }
+.folio .notes { gap: 1.75rem; }
+.folio .notes article { grid-template-columns: minmax(0, 1fr); padding-top: 1.75rem; border-top: 1px solid var(--line); }
+.folio .notes .blog-title h3 { font: normal clamp(1.8rem, 3vw, 3rem)/1.15 var(--display); }
+.folio .notes .blog-thumb { max-width: 25rem; }
+
+.folio .project:has(img) { display: grid; align-items: start; grid-template-columns: 1.7fr 1fr; gap: 5vw; }
+.folio .copy { max-width: 40rem; }
+.folio .copy h1 { font-size: clamp(3rem, 5vw, 5rem); }
+.folio .scope { color: var(--accent); margin: 1.5rem 0; }
+.folio .prose { max-width: 44rem; margin: 0 auto; font: 1.25rem/1.55 var(--display); }
+.folio .prose .lead { font: 1.35rem/1.4 var(--sans); color: var(--muted); margin: 1.5rem 0 2.25rem; }
+.folio .prose h2 { margin-top: 1.75em; font: bold 1.35rem/1.25 var(--sans); letter-spacing: -.04em; }
+.folio .copy p:not(.scope) { font-size: 1.1rem; line-height: 1.55; }
+.folio .copy > a, .folio .prose > a { display: inline-block; padding: .8rem 0; font: bold 1rem/1.5 var(--sans); }
+@media (max-width: 60rem) {
+  .folio .intro h1 { grid-column: 1 / 9; }
+  .folio .intro > div { grid-column: 9 / 13; }
+  .folio .project:has(img) { grid-template-columns: 1fr 1fr; }
+  .folio .projects article { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+}
+@media (max-width: 45rem) {
+  .folio .mast { gap: .5rem; padding: .8rem 0 .3rem; }
+  .folio .mast nav { width: 100%; gap: 0 .75rem; font-size: .9rem; }
+  .folio .intro > div, .folio .intro h1 { grid-column: 1 / -1; }
+  .folio h1 { font-size: clamp(2.55rem, 11vw, 4rem); }
+  .folio .project:has(img), .folio .projects:has(article) { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .folio .blog-title h3 { margin-top: .45rem; }
+}
+@media (max-width: 27rem) {
+  .folio .mast nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

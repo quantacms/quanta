@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Contact",
+  "teaser": "Tell us what you have in mind.",
+  "body": "<p>Email <a href=\"mailto:hello@example.com\">hello@example.com</a> with a little about your project, the materials you need and a date you are working toward.</p><p>For print projects, an approximate quantity is useful too.</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null
+}

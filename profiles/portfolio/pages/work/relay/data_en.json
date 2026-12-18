@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Relay",
+  "teaser": "Record sleeve, Art direction",
+  "body": "<p>The label wanted the first release in its new series to be easy to spot in a record bin. We set the name along the top edge, where it stays visible as listeners flip through the sleeves.</p><p>Thirteen black stripes bend across the orange stock. They follow the rhythm of the opening track on <em>Signals in Transit</em>. For each new release the stripes take a different path.</p>",
+  "author": "administrator",
+  "timestamp": 1753178400,
+  "status": "node-status-published",
+  "thumbnail": "relay.jpg",
+  "files": [
+    "relay.jpg"
+  ]
+}

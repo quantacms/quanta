@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "The shelf test",
+  "teaser": "How far away can you tell two flavors apart?",
+  "body": "<p>We wrapped two cans with paper labels and left them on a shelf at the end of the studio. From our desks, the flavor names vanished. A small green swatch on the second can vanished too.</p><p>We tried giving the whole can a different color. The two varieties of [LINK|title=Pale Field:pale-field] finally looked distinct, even from the door.</p>",
+  "author": "administrator",
+  "timestamp": 1753351200,
+  "status": "node-status-published",
+  "thumbnail": null
+}

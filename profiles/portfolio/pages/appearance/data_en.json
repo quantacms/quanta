@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "admin"
+  },
+  "title": "Appearance",
+  "teaser": "paper",
+  "body": "<p>Set the teaser to <strong>paper</strong> for a light background or <strong>night</strong> for a dark background. Save and reload the site to see the change.</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null,
+  "breadcrumb_exclude": 1
+}

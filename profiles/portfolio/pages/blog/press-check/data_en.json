@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Orange on uncoated paper",
+  "teaser": "A short run before the final run.",
+  "body": "<p>For [LINK|title=Relay:relay] we printed the same black bars on three orange stocks. The darkest sheet looked the best under the press lights, but at the record shop it read as brown.</p><p>We kept the brightest one and pinned a sheet above the desk. It still glows at the end of the day.</p>",
+  "author": "administrator",
+  "timestamp": 1753264800,
+  "status": "node-status-published",
+  "thumbnail": null
+}

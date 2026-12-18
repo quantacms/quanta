@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Partners",
+  "teaser": "The people on the other side of the workbench.",
+  "body": "<h2>East Bank Press</h2><p>Offset printing and binding. The team runs short tests to help us choose ink and paper for books and sleeves.</p><h2>Unit Twelve</h2><p>Structural packaging. We work together on folding patterns, paper handles and prototypes for the shop floor.</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null
+}

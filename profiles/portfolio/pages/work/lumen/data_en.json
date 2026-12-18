@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Lumen",
+  "teaser": "Exhibition graphics, Print",
+  "body": "<p>Visitors to <em>Objects in Orbit</em> enter through a long blue corridor. Its color became the backdrop for a series of posters around Rotterdam.</p><p>The silver rings repeat at close intervals. From a distance they form a single object. Up close, the white space between the lines suggests the light moving through the gallery.</p>",
+  "author": "administrator",
+  "timestamp": 1753005600,
+  "status": "node-status-published",
+  "thumbnail": "lumen.jpg",
+  "files": [
+    "lumen.jpg"
+  ]
+}

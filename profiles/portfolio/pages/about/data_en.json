@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "About",
+  "teaser": "Foldline is an independent graphic design studio.",
+  "body": "<p>We start each project at a long table covered with paper samples, test prints and models. A record sleeve has to work in a shop. A drinks label has to be legible on a moving tray.</p><p>Our clients work in music, food, culture and retail. See our [LINK|title=services:services] or meet the [LINK|title=partners:partners] who help make the work.</p>",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null
+}
