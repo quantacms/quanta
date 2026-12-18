@@ -43,14 +43,22 @@ class FileFactory {
           header('Pragma: public');
           header('Expires: 0');
           header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
-          header('Content-Type: ' . mime_content_type($file));
+          header('Content-Type: ' . self::servedContentType($file));
           header('Cache-Control: private', false); // required for certain browsers
           header('Content-Disposition: attachment; filename="'. basename($file) . '";');
           header('Content-Transfer-Encoding: binary');
           header('Content-Length: ' . filesize($file));
         }
         else {
-          header('Content-Type: ' . mime_content_type($file));
+          header('Content-Type: ' . self::servedContentType($file));
+        }
+        // A node's file is content, never a page of the site: opened
+        // directly, nothing in it may run script in the site's origin. Under
+        // nosniff most types can't; one a browser renders as a page is
+        // sandboxed. A PDF must not be: browsers won't show one then.
+        header('X-Content-Type-Options: nosniff');
+        if (in_array(self::servedContentType($file), array('image/svg+xml', 'text/html', 'application/xml'))) {
+          header("Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
         }
         // TODO: support for xsendfile.
         // apache_get_modules() only exists on the Apache SAPI — under php-fpm
@@ -93,5 +101,71 @@ class FileFactory {
     } 
   }
 
-
+  /**
+   * The Content-Type a node's file is served with.
+   *
+   * It follows the file's extension, never its content: sniffing serves an
+   * HTML or SVG body uploaded under a harmless extension as a page.
+   *
+   * @param string $file
+   *   The file's path.
+   *
+   * @return string
+   *   The MIME type; application/octet-stream for an unknown extension.
+   */
+  public static function servedContentType($file) {
+    static $types = array(
+      'avif' => 'image/avif',
+      'bmp' => 'image/bmp',
+      'gif' => 'image/gif',
+      'ico' => 'image/x-icon',
+      'jpeg' => 'image/jpeg',
+      'jpg' => 'image/jpeg',
+      'png' => 'image/png',
+      'svg' => 'image/svg+xml',
+      'tif' => 'image/tiff',
+      'tiff' => 'image/tiff',
+      'webp' => 'image/webp',
+      'm4a' => 'audio/mp4',
+      'mp3' => 'audio/mpeg',
+      'oga' => 'audio/ogg',
+      'ogg' => 'audio/ogg',
+      'wav' => 'audio/wav',
+      'wma' => 'audio/x-ms-wma',
+      'm4u' => 'video/vnd.mpegurl',
+      'm4v' => 'video/mp4',
+      'mov' => 'video/quicktime',
+      'mp4' => 'video/mp4',
+      'ogv' => 'video/ogg',
+      'webm' => 'video/webm',
+      'css' => 'text/css',
+      'csv' => 'text/csv',
+      'htm' => 'text/html',
+      'html' => 'text/html',
+      'js' => 'text/javascript',
+      'md' => 'text/markdown',
+      'txt' => 'text/plain',
+      'xml' => 'application/xml',
+      'json' => 'application/json',
+      'pdf' => 'application/pdf',
+      'rtf' => 'application/rtf',
+      'doc' => 'application/msword',
+      'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'odp' => 'application/vnd.oasis.opendocument.presentation',
+      'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
+      'odt' => 'application/vnd.oasis.opendocument.text',
+      'ppt' => 'application/vnd.ms-powerpoint',
+      'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      'xls' => 'application/vnd.ms-excel',
+      'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'gz' => 'application/gzip',
+      'zip' => 'application/zip',
+      'otf' => 'font/otf',
+      'ttf' => 'font/ttf',
+      'woff' => 'font/woff',
+      'woff2' => 'font/woff2',
+    );
+    $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+    return isset($types[$extension]) ? $types[$extension] : 'application/octet-stream';
+  }
 }
