@@ -145,6 +145,9 @@ function node_page_init(Environment $env, array $vars) {
 function node_shadow_node_form(Environment $env, array $vars){
   /** @var Shadow $shadow */
   $shadow = $vars['shadow'];
+  if (!$shadow->mayManageNode()) {
+    return;
+  }
 
   $shadow->addTab(NULL, file_get_contents($env->getModulePath('node') . '/tpl/node_data.inc'), 1);
   if($env->getContext() == \Quanta\Common\Node::NODE_ACTION_DELETE){
@@ -167,6 +170,9 @@ function node_shadow_node_form(Environment $env, array $vars){
 function node_shadow_node_edit(Environment $env, array $vars){
   /** @var Shadow $shadow */
   $shadow = $vars['shadow'];
+  if (!$shadow->mayManageNode()) {
+    return;
+  }
   $action_name = ($env->getContext() == \Quanta\Common\Node::NODE_ACTION_ADD ? 'create' : 'edit') . ' content';
   $shadow->addTab($action_name, file_get_contents($env->getModulePath('node') . '/tpl/node_edit.inc'), 1);
 }
@@ -182,6 +188,9 @@ function node_shadow_node_edit(Environment $env, array $vars){
 function node_shadow_node_metadata(Environment $env, array $vars){
   /** @var Shadow $shadow */
   $shadow = $vars['shadow'];
+  if (!$shadow->mayManageNode()) {
+    return;
+  }
   $shadow->addTab('manage metadata', file_get_contents($env->getModulePath('node') . '/tpl/metadata_form.inc'), 2);
 }
 
@@ -198,7 +207,8 @@ function node_shadow_node_delete(Environment $env, array $vars){
   $shadow = $vars['shadow'];
   $node = $shadow->getNode();
 
-  $has_access = NodeAccess::check($env, $env->getContext(), array('node' => $node));
+  // Deleting, whatever context the request names.
+  $has_access = $node->exists && $shadow->mayManageNode(\Quanta\Common\Node::NODE_ACTION_DELETE);
   if (!$has_access) {
     // TODO: move this in access check!
     new Message($env, t('User attempted to delete a node without having access to it.'), \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_LOG, 'node');
@@ -284,5 +294,8 @@ function node_body_classes(Environment $env, array $vars){
 }
 
 function node_shadow_duplicate_form($env, $vars) {
+  if (!$vars['shadow']->mayManageNode()) {
+    return;
+  }
 	$vars['shadow']->addTab('Duplicate', file_get_contents($env->getModulePath('node') . '/tpl/duplicate_form.inc'), 1);
 }

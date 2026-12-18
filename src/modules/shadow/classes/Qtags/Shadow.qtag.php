@@ -25,11 +25,12 @@ class Shadow extends Content {
         break;
 
       case 'context':
-        $string = $this->env->getContext();
+        $string = \Quanta\Common\Shadow::escapeText($this->env->getContext());
         break;
 
       case 'node':
-        $string = $shadow->getNode()->getName();
+        // A node that doesn't exist keeps the name the client sent.
+        $string = \Quanta\Common\Shadow::escapeText($shadow->getNode()->getName());
         break;
 
       case 'buttons':
@@ -61,7 +62,7 @@ class Shadow extends Content {
         break;
 
       case 'redirect':
-        $string = $shadow->getData('redirect');
+        $string = $shadow->isRequestValue('redirect') ? \Quanta\Common\Shadow::escapeText($shadow->getData('redirect')) : $shadow->getData('redirect');
         break;
 
       // Extra HTML that can be attached.
@@ -76,8 +77,11 @@ class Shadow extends Content {
         return implode('', $extra_items);
         break;
       default:
-
         $string = $shadow->getData($this->getTarget());
+        // Values the client sent are text; those set by components are not.
+        if ($shadow->isRequestValue($this->getTarget()) && is_scalar($string)) {
+          $string = \Quanta\Common\Shadow::escapeText($string);
+        }
     }
     return $string;
   }
