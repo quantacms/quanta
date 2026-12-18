@@ -437,7 +437,12 @@ class FileObject extends DataContainer {
    *
    */
   public function download(){
-    $file = $this->getNode()->getPath() . '/' . $this->getPath();
+    // Read the very file the constructor checked. An external file is a path
+    // that came from elsewhere, not a node's attachment: never hand it out.
+    if ($this->external || !$this->exists) {
+      return FALSE;
+    }
+    $file = $this->getRealPath();
     header('Pragma: public');
     header('Expires: 0');
     header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
