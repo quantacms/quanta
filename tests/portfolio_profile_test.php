@@ -92,3 +92,27 @@ foreach (['' => $nodes['home']] + $nodes as $slug => $node) {
   }
 }
 echo "Rendered portfolio pages passed.\n";
+
+// Optionally pass the saved #editor-tools element from an admin visit to /en/work/
+// as the second argument. No account or session data is needed.
+if (isset($argv[2])) {
+  $admin = HTMLDocument::createFromString(file_get_contents($argv[2]), LIBXML_NOERROR, 'UTF-8');
+  foreach (['add-link' => ['work', 'blog'], 'edit-link' => ['work', 'appearance']] as $class => $targets) {
+    foreach ($targets as $target) {
+      $link = $admin->querySelector("#editor-tools a.{$class}[data-rel='$target']");
+      // Without data-language the editor saves data.json instead of data_en.json.
+      expectPortfolio($link?->getAttribute('data-language') === 'en', "$class $target language");
+      if ($target === 'appearance') {
+        continue;
+      }
+      expectPortfolio($link->getAttribute('data-widget') === 'tabs', "$class $target tabs");
+      expectPortfolio($link->getAttribute('data-set_auto_thumbnail') === 'true', "$class $target auto cover");
+      // The file input sets flags that must already have been read from node_form.
+      $components = explode(',', $link->getAttribute('data-components') ?? '');
+      $form = array_search('node_form', $components, TRUE);
+      $files = array_search('simple_file_form', $components, TRUE);
+      expectPortfolio($form !== FALSE && $files !== FALSE && $form < $files, "$class $target form order");
+    }
+  }
+  echo "Rendered portfolio editor passed.\n";
+}

@@ -12,7 +12,11 @@
   <body class="folio [BODY_CLASSES]">
     <a class="skip" href="#content">Skip to content</a>
     [MESSAGES]
-    [MENU|id=editor-tools|filter=current_user_role@admin|links={ADD|title=New project:work}---{ADD|title=New post:blog}---{EDIT|title=Edit page}---{EDIT|title=Appearance|components=node_edit,node_form:appearance}]
+    [MENU|id=editor-tools|filter=current_user_role@admin|links=
+      {ADD|language={LANGUAGE}|widget=tabs|set_auto_thumbnail=true|components=node_edit,node_status,node_form,simple_file_form|title=New project:work}---
+      {ADD|language={LANGUAGE}|widget=tabs|set_auto_thumbnail=true|components=node_edit,node_status,node_form,simple_file_form|title=New post:blog}---
+      {EDIT|language={LANGUAGE}|widget=tabs|set_auto_thumbnail=true|components=node_edit,node_status,node_form,simple_file_form|title=Edit page}---
+      {EDIT|language={LANGUAGE}|title=Appearance|components=node_edit,node_form:appearance}]
     <header class="mast">
       <div class="mark">
         <svg aria-hidden="true" width="40" height="34" viewBox="0 0 40 34" fill="currentColor">
