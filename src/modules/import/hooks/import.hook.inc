@@ -3,6 +3,9 @@ namespace Quanta\Common;
 
 
 function import_shadow_import_file_form($env, $vars) {
+  if (!$vars['shadow']->mayManageNode()) {
+    return;
+  }
   $vars['shadow']->addTab('Import file', file_get_contents($env->getModulePath('import') . '/tpl/import_file_form.inc'), 2);
 }
 

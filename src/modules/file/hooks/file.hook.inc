@@ -12,8 +12,7 @@ namespace Quanta\Common;
 function file_shadow_file_form(Environment $env, array $vars) {
   /** @var Shadow $shadow */
   $shadow = $vars['shadow'];
-  $node = $shadow->getNode();
-  if (NodeAccess::check($env, $env->getContext(), array('node' => $node))) {
+  if ($shadow->mayManageNode()) {
     $vars['shadow']->addTab('manage files', file_get_contents($env->getModulePath('file') . '/tpl/upload_form.html'), 2);
   }
 }
@@ -21,8 +20,7 @@ function file_shadow_file_form(Environment $env, array $vars) {
 function file_shadow_simple_file_form(Environment $env, array $vars) {
   /** @var Shadow $shadow */
   $shadow = $vars['shadow'];
-  $node = $shadow->getNode();
-  if (NodeAccess::check($env, $env->getContext(), array('node' => $node))) {
+  if ($shadow->mayManageNode()) {
     $vars['shadow']->addTab('manage files', file_get_contents($env->getModulePath('file') . '/tpl/simple_upload_form.html'), 2);
     $vars['shadow']->setTitle('[RESOLUTION_MESSAGE|min={SHADOW:min_resolution}|max={SHADOW:max_resolution}]');
   }
@@ -198,6 +196,14 @@ function file_page_init(Environment $env, array $vars) {
 
 
 function file_shadow_preview_img($env, $vars) {
+  // The image's node, as the FILE_OPERATIONS tag that opens this requires.
+  $img_node_name = $vars['shadow']->getData('img_node');
+  $img_node = (is_string($img_node_name) && $img_node_name !== '') ? NodeFactory::load($env, $img_node_name) : NULL;
+  $can_edit = $img_node !== NULL && $img_node->exists && !UserFactory::current($env)->isAnonymous()
+    && NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $img_node));
+  if (!$can_edit) {
+    return;
+  }
 	$vars['shadow']->addTab('Preview', file_get_contents($env->getModulePath('file') . '/tpl/preview_img.inc'), 2);
 	$vars['shadow']->addButton('set_as_thumbnail', t('Imposta come principale'));
 	$vars['shadow']->addButton('delete_img', t('Elimina'));

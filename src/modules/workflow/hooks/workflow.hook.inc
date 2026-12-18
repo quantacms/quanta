@@ -10,6 +10,9 @@ namespace Quanta\Common;
  *   An array of variables.
  */
 function workflow_shadow_node_status($env, $vars) {
+  if (!$vars['shadow']->mayManageNode()) {
+    return;
+  }
   $vars['shadow']->addTab('manage status', file_get_contents($env->getModulePath('workflow') . '/tpl/status_form.html'), 2);
 }
 

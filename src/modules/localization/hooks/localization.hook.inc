@@ -99,6 +99,9 @@ function localization_doctor_setup(Environment $env, array $vars) {
 function localization_shadow_node_language(Environment $env, array $vars) {
   /** @var Shadow $shadow */
   $shadow = $vars['shadow'];
+  if (!$shadow->mayManageNode()) {
+    return;
+  }
   $translate_links = new TranslateLinks($env, array(), NULL);
 
   $shadow->addExtra($translate_links->getHtml());
