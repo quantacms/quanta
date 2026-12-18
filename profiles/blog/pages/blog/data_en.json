@@ -1,0 +1,15 @@
+{
+  "title": "Archive",
+  "teaser": "All field notes",
+  "body": "<p>Field notes, newest first.</p>",
+  "author": "administrator",
+  "timestamp": 1767398400,
+  "thumbnail": null,
+  "status": "node-status-published",
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  }
+}

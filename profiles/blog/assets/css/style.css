@@ -1,0 +1,132 @@
+/* Low Tide. Keep the reading column independent of the site grid. */
+body.journal {
+  --paper: #fbf8f0;
+  --ink: #10343a;
+  --quiet: #456361;
+  --rule: #becbc3;
+  --accent: #a23c20;
+  color-scheme: light dark;
+  background: var(--paper);
+  color: var(--ink);
+  margin: 0 auto;
+  padding: 0 clamp(1rem, 5vw, 5rem);
+  max-width: 70rem;
+  font: 1.125rem/1.65 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  body.journal {
+    --paper: #0d262a;
+    --ink: #fff8e7;
+    --quiet: #b2d1c9;
+    --rule: #486963;
+    --accent: #ffa384;
+  }
+}
+
+.journal a { color: inherit; text-underline-offset: .2em; }
+.journal a:hover, .journal nav .link-active, .journal nav .link-lineage-active {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.journal a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+.journal .skip {
+  position: absolute;
+  top: 0;
+  transform: translateY(-130%);
+  background: var(--paper);
+  padding: .75rem;
+}
+.journal .skip:focus { transform: none; }
+.journal .mast, .journal .colophon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1.5rem;
+  padding: 1.3rem 0;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+.journal .mast { border-bottom: 1px solid var(--ink); }
+.journal .mast a { display: inline-block; padding-block: .5rem; text-decoration: none; }
+.journal .name { font: bold 1.75rem Georgia, serif; letter-spacing: -.05em; }
+.journal nav { display: flex; gap: 1.5rem; }
+.journal .colophon { margin-top: 4rem; border-top: 1px solid var(--rule); }
+.journal .opening {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: 5%;
+  padding: clamp(2rem, 6vw, 5rem) 0;
+}
+.journal .coast { display: block; width: 100%; height: auto; }
+.journal h1, .journal h2, .journal h3 {
+  font-family: Georgia, serif;
+  font-weight: normal;
+  line-height: 1.09;
+  text-wrap: balance;
+  color: inherit;
+  margin: 0;
+}
+.journal h1 { font-size: clamp(2.6rem, 6.8vw, 5.7rem); letter-spacing: -.05em; }
+.journal h2 { font-size: 2rem; letter-spacing: -.035em; }
+.journal h3 { font-size: 1.65rem; }
+.journal .opening p { max-width: 35ch; }
+.journal .eyebrow, .journal .blog-date, .journal .return {
+  color: var(--quiet);
+  font: 500 .9rem/1.55 system-ui, sans-serif;
+}
+.journal .eyebrow {
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--accent);
+}
+.journal .entries h2 { padding-bottom: 1.2rem; border-bottom: 2px solid; }
+.journal .list-blog { display: block; margin: 0; padding: 0; list-style: none; }
+.journal .list-blog > li {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: .5rem 2rem;
+  align-items: baseline;
+  padding: 1.8rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.journal .blog-date { grid-row: 1 / 3; }
+.journal .blog-teaser { color: var(--quiet); }
+.journal .blog-title a { text-decoration: none; }
+.journal .blog-title a:hover { text-decoration: underline; }
+/* Use the unique title link once instead of repeated thumbnail and Read More links. */
+.journal .blog-thumb, .journal .blog-actions { display: none; }
+.journal .return { margin-top: 2rem; }
+.journal .archive, .journal .story { margin: clamp(2rem, 6vw, 5rem) auto; }
+.journal .archive h2 { margin-top: 3rem; }
+.journal .story { max-width: 62ch; font-size: clamp(1.1rem, 1.6vw, 1.35rem); }
+.journal .story h2 { margin-top: 2rem; }
+.journal .standfirst { font-style: italic; font-size: 1.25em; color: var(--quiet); }
+.journal .story blockquote {
+  margin: 2rem 0;
+  padding-left: 1.5rem;
+  border-left: 3px solid var(--accent);
+}
+.journal .story img { max-width: 100%; height: auto; }
+.journal pre { overflow: auto; }
+
+@media (max-width: 45rem) {
+  .journal .opening, .journal .list-blog > li { grid-template-columns: 1fr; gap: 1rem; }
+  .journal .blog-date { grid-row: auto; }
+}
+
+@media print {
+  body.journal { color: black; background: white; padding: 0; font-size: 11pt; }
+  .journal .skip, .journal nav, .journal .coast, .journal .return, .journal .colophon { display: none; }
+  .journal .opening { display: block; padding: 1rem 0; }
+  .journal .story { margin: 1rem 0; max-width: none; font-size: 12pt; }
+  .journal h1 { font-size: 28pt; }
+  .journal h1, .journal h2 { break-after: avoid; }
+  .journal blockquote, .journal .list-blog > li { break-inside: avoid; }
+  .journal .story a[href^="https://"]::after { content: " (" attr(href) ")"; }
+}
