@@ -1,12 +1,17 @@
 $(document).bind('refresh', function() {
-  $('.category-toggle').on('click', function(e) {
-
-    var node = $(this).data('node');
-    var add_title = $(this).data('add-title');
-    var remove_title = $(this).data('remove-title');
-    var category = $(this).data('category');
-    var toggle_href = '/qtag/[CATEGORY_TOGGLE|add_title=' + add_title + '|remove_title=' + remove_title + '|node=' + node + '|toggle:' + category + ']';
-    $(this).load(toggle_href);
+  $('.category-toggle').off('click.categoryToggle').on('click.categoryToggle', function(e) {
+    var link = $(this);
+    $.post('/qtag/category-toggle/', {
+      node: link.data('node'),
+      category: link.data('category')
+    }, function(state) {
+      // The titles were rendered with the link, URL-encoded by PHP's urlencode().
+      var title = link.data(state.linked ? 'remove-title' : 'add-title');
+      title = decodeURIComponent(String(title).replace(/\+/g, '%20'));
+      link.html(title).attr('title', $('<div>').html(title).text())
+        .toggleClass('category-toggle-add', !state.linked)
+        .toggleClass('category-toggle-remove', state.linked);
+    }, 'json');
 
     e.preventDefault();
   });

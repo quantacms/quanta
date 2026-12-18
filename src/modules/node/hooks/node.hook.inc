@@ -286,3 +286,45 @@ function node_body_classes(Environment $env, array $vars){
 function node_shadow_duplicate_form($env, $vars) {
 	$vars['shadow']->addTab('Duplicate', file_get_contents($env->getModulePath('node') . '/tpl/duplicate_form.inc'), 1);
 }
+
+/**
+ * Implements hook_qtag_request().
+ *
+ * POST /qtag/category-toggle/ with node=<node>&category=<category> adds the
+ * node to the category, or removes it, for a CATEGORY_TOGGLE link. It answers
+ * {"linked": <whether the node is now in the category>}.
+ *
+ * It changes data, so it answers only a POST sent as an XMLHttpRequest: a
+ * page on another site can send neither without a CORS preflight that is
+ * never granted.
+ *
+ * @param Environment $env
+ *   The Environment.
+ * @param array $vars
+ *   The request: 'endpoint', and 'handled' to set when answering it.
+ */
+function node_qtag_request(Environment $env, array &$vars) {
+  if ($vars['endpoint'] != 'category-toggle') {
+    return;
+  }
+  $vars['handled'] = TRUE;
+  $xhr = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) == 'xmlhttprequest';
+  if ($_SERVER['REQUEST_METHOD'] != 'POST' || !$xhr) {
+    http_response_code(405);
+    header('Allow: POST');
+    return;
+  }
+  $node_name = (isset($_POST['node']) && is_string($_POST['node'])) ? $_POST['node'] : '';
+  $category_name = (isset($_POST['category']) && is_string($_POST['category'])) ? $_POST['category'] : '';
+  if ($node_name === '' || $category_name === '') {
+    http_response_code(400);
+    return;
+  }
+  $linked = \Quanta\Qtags\CategoryToggle::toggle($env, NodeFactory::load($env, $node_name), NodeFactory::load($env, $category_name));
+  if ($linked === NULL) {
+    http_response_code(403);
+    return;
+  }
+  header('Content-Type: application/json');
+  print json_encode(array('linked' => $linked));
+}

@@ -276,9 +276,9 @@ $(document).bind('refresh', function () {
   $('.file-preview').each(function () {
     var filelink = $(this).parent().find('.file-link');
     var filename = filelink.data('filename');
-    var tag_attr = (filelink.data('filenew') != undefined) ? ('tmp_path=' + tmp_files_dir) : ('node=' + node_name);
-    var qtag = '/qtag/[FILE_PREVIEW|' + tag_attr + ':' + encodeURIComponent(filename) + ']';
-    $(this).load(qtag);
+    var params = (filelink.data('filenew') != undefined) ? {tmp_path: tmp_files_dir} : {node: node_name};
+    params.file = filename;
+    $(this).load('/qtag/file-preview/?' + $.param(params));
     $(this).off('click').click(imageToggleZoom);
   });
 

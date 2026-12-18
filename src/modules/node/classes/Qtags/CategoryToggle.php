@@ -1,5 +1,8 @@
 <?php
 namespace Quanta\Qtags;
+use Quanta\Common\Environment;
+use Quanta\Common\Node;
+use Quanta\Common\NodeAccess;
 use Quanta\Common\NodeFactory;
 
 /**
@@ -16,15 +19,10 @@ class CategoryToggle extends Link {
     $category = \Quanta\Common\NodeFactory::load($this->env, $this->getTarget());
     $node = \Quanta\Common\NodeFactory::loadOrCurrent($this->env, $this->getAttribute('node'));
 
-    $can_toggle = \Quanta\Common\NodeAccess::check($this->env, \Quanta\Common\Node::NODE_ACTION_ADD, array('node' => $category));
+    $can_toggle = self::canToggle($this->env, $node, $category);
     // Toggle is triggered.
     if ($can_toggle && $this->hasAttribute('toggle')) {
-      if (!$category->hasChild($node->getName())) {
-        NodeFactory::linkNodes($this->env, $node->getName(), $category->getName());
-      }
-      else {
-        NodeFactory::unlinkNodes($this->env, $node->getName(), $category->getName());
-      }
+      self::toggle($this->env, $node, $category);
     }
 
     $add_title = empty($this->getAttribute('add_title')) ?
@@ -53,5 +51,52 @@ class CategoryToggle extends Link {
     if ($can_toggle) {
       return parent::render();
     }
+  }
+
+  /**
+   * Check that the current user may add a node to a category or remove it.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param Node $node
+   *   The node.
+   * @param Node $category
+   *   The category.
+   *
+   * @return bool
+   *   TRUE if the user may add to the category and edit the node.
+   */
+  public static function canToggle(&$env, $node, $category) {
+    // NodeAccess complains about a node that doesn't exist: ask only for real ones.
+    return $node->exists && $category->exists
+      && NodeAccess::check($env, Node::NODE_ACTION_ADD, array('node' => $category))
+      && NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $node));
+  }
+
+  /**
+   * Add a node to a category, or remove it if it is already there.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param Node $node
+   *   The node.
+   * @param Node $category
+   *   The category.
+   *
+   * @return bool|null
+   *   Whether the node is in the category afterwards, or NULL when the
+   *   current user may not toggle it.
+   */
+  public static function toggle(&$env, $node, $category) {
+    if (!self::canToggle($env, $node, $category)) {
+      return NULL;
+    }
+    if (!$category->hasChild($node->getName())) {
+      NodeFactory::linkNodes($env, $node->getName(), $category->getName());
+    }
+    else {
+      NodeFactory::unlinkNodes($env, $node->getName(), $category->getName());
+    }
+    return (bool) $category->hasChild($node->getName());
   }
 }

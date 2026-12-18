@@ -273,3 +273,50 @@ function file_file_operations_form_after_submit($env, $vars){
 	$response_json = json_encode($response);
 	exit($response_json);
 }
+
+/**
+ * Implements hook_qtag_request().
+ *
+ * GET /qtag/file-preview/?file=<name>&node=<node> previews a file of a node
+ * in the node's edit form, so it needs edit access to the node.
+ * GET /qtag/file-preview/?file=<name>&tmp_path=<dir> previews one just
+ * uploaded into the form's temporary upload directory.
+ *
+ * @param Environment $env
+ *   The Environment.
+ * @param array $vars
+ *   The request: 'endpoint', and 'handled' to set when answering it.
+ */
+function file_qtag_request(Environment $env, array &$vars) {
+  if ($vars['endpoint'] != 'file-preview') {
+    return;
+  }
+  $vars['handled'] = TRUE;
+  $params = $env->query_params;
+  // A file name or a directory name: one plain name, never a path.
+  $plain = function ($name) {
+    return is_string($name) && $name !== '' && $name[0] !== '.'
+      && !preg_match('/[\/\\\\\x00-\x1f\x7f]/', $name);
+  };
+  if (!$plain(isset($params['file']) ? $params['file'] : NULL)) {
+    http_response_code(404);
+    return;
+  }
+  $attributes = array();
+  if (isset($params['node']) && is_string($params['node']) && $params['node'] !== '') {
+    $node = NodeFactory::load($env, $params['node']);
+    if (!$node->exists || !NodeAccess::check($env, Node::NODE_ACTION_EDIT, array('node' => $node))) {
+      http_response_code(403);
+      return;
+    }
+    $attributes['node'] = $node->getName();
+  } elseif (isset($params['tmp_path']) && $plain($params['tmp_path']) && is_dir($env->dir['tmp_files'] . '/' . $params['tmp_path'])) {
+    $attributes['tmp_path'] = $params['tmp_path'];
+  } else {
+    http_response_code(404);
+    return;
+  }
+  header('Content-Type: text/html; charset=utf-8');
+  // Rendered once: its output is not evaluated as markup again.
+  print new \Quanta\Qtags\FilePreview($env, $attributes, $params['file'], 'FILE_PREVIEW');
+}
