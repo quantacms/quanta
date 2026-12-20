@@ -1,15 +1,10 @@
-var hasMultipleAttribute= true;
-var files = [];
-$(function () {
-  if (!($('.upload-files').length)) { return; }
-  
-  $('.drop a').click(function () {
-     // Simulate a click on the file input button
-    // to show the file browser dialog
-    $(this).parent().find('input').click();
+function initFileUpload() {
+  var files = [];
+  $(this).data('uploadedFiles', files);
+  $(this).find('a').on('click', function () {
+    $(this).siblings('input[type="file"]').trigger('click');
   });
-  // Initialize the jQuery File Upload plugin
-  $('.upload-files').fileupload({
+  $(this).fileupload({
 
     // This element will accept file drag/drop uploading
     dropZone: $(this).find('.drop'),
@@ -31,11 +26,11 @@ $(function () {
           return new File([file], newName, { type: file.type });
         }
       });
-      var tmp_files_dir = ($('#tmp_files_dir').val());
+      var tmp_files_dir = $(this).prev('input[name=tmp_upload_dir]').val() || $('#tmp_files_dir').val();
       // Access the file input element
       var fileInputElement = $(this).find('input[type="file"]').get(0);
       // Check if the file input has the 'multiple' attribute
-      hasMultipleAttribute = fileInputElement.hasAttribute('multiple');
+      const hasMultipleAttribute = fileInputElement.hasAttribute('multiple');
       
       var file = data.files[0];
       // Check max_file_size attribute (or default 12 MB)
@@ -64,7 +59,7 @@ $(function () {
         // Create an image element to check dimensions
         var img = new Image();
         img.src = URL.createObjectURL(file);
-        elementContext = $(this);
+        const elementContext = $(this);
         img.onload = function () {
           if (minResolutionAttr && (img.width < minWidth || img.height < minHeight)) {
             $('#min-resolution-error-message').show();
@@ -115,7 +110,11 @@ $(function () {
       '<span class="file-qtag"></span>' +
       '</li>');
 
-    var ul = $(elementContext).closest('.shadow-content').find('ul.list');
+    var form = elementContext.closest('form');
+    var ul = form.nextUntil('form', 'ul.list-file_admin').first();
+    if (!ul.length) {
+      ul = form.closest('.shadow-content').find('ul.list').first();
+    }
 
     if (!hasMultipleAttribute) {
       ul.children().hide();
@@ -138,47 +137,35 @@ $(function () {
 
     var jqXHR = data.submit();
   }
+}
 
-  // Prevent the default action when a file is dropped on the window
-  $(document).on('drop dragover', function (e) {
-    e.preventDefault();
-  });
-
-  // Helper function that formats the file sizes
-  function formatFileSize(bytes) {
-    if (typeof bytes !== 'number') {
-      return '';
-    }
-
-    if (bytes >= 1000000000) {
-      return (bytes / 1000000000).toFixed(2) + ' GB';
-    }
-
-    if (bytes >= 1000000) {
-      return (bytes / 1000000).toFixed(2) + ' MB';
-    }
-    return (bytes / 1000).toFixed(2) + ' KB';
-  }
-
+// Install document handlers once, even when a Shadow is reopened.
+$(document).on('drop dragover', function (e) {
+  e.preventDefault();
 });
 
+function uploadForm(element) {
+  var list = element.closest('ul.list');
+  var form = list.prevAll('form').first();
+  return form.length ? form : list.closest('.shadow-content').find('form').first();
+}
 
 // Initialize button events for file table admin.
 var refreshFileActions = function (fileElement, justView = false, deleteAction = true, thumbnailAction = true) {
   var filename = fileElement.find('.file-link').data('filename');
-  var formname = fileElement.closest('.shadow-content').find('form').attr('id');
-  var inputFileInsideForm = fileElement.closest('.shadow-content').find('form').find('input[type="file"]');
-  // Check if inputFileInsideForm has the 'multiple' attribute
-  hasMultipleAttribute= inputFileInsideForm.attr('multiple') !== undefined;
- 
-  if (fileElement.find('.file-preview').length) {
+  var form = uploadForm(fileElement);
+  var formname = form.attr('id');
+  var inputFileInsideForm = form.find('input[type="file"]').first();
+  var hasMultipleAttribute = inputFileInsideForm.prop('multiple');
+
+  if (fileElement.find('.file-preview').length && !fileElement.children('.file-name').length) {
     fileElement.prepend('<input type="hidden" class="file-name" name="uploaded_file' + '-' + formname + '-' + filename + '" value="' + filename + '" >');
   }
   if(!justView){
      /**
    * Open manage file settings form on mouse enter.
    */
-  fileElement.on('mouseenter', function () {
+  fileElement.off('.fileActions').on('mouseenter.fileActions', function () {
     if ($(this).hasClass('is-editing')) {
       return;
     }
@@ -200,7 +187,7 @@ var refreshFileActions = function (fileElement, justView = false, deleteAction =
     }
 
     // Initialize set thumbnail buttons.
-    $('.set-thumbnail').on('click', function () {
+    fileElement.find('.set-thumbnail').on('click', function () {
       if (!($(this).hasClass('selected-thumbnail'))) {
         $('#edit_thumbnail').val($(this).data('filename'));
       }
@@ -212,7 +199,7 @@ var refreshFileActions = function (fileElement, justView = false, deleteAction =
     });
 
     // Initialize file delete buttons.
-    $('.delete-file').on('click', function () {
+    fileElement.find('.delete-file').on('click', function () {
       var filepath = $(this).parents('li').find('.file-link').data('filename');
       var parent = $(this).closest('li');
       if (confirm('Are you sure you want to delete this file? \n' + filepath)) {        
@@ -232,7 +219,7 @@ var refreshFileActions = function (fileElement, justView = false, deleteAction =
     });
 
     refreshThumbnail();
-  }).on('mouseleave', function () {
+  }).on('mouseleave.fileActions', function () {
     $(this).removeClass('is-editing');
     $(this).find('.file-actions').remove();
   });
@@ -251,7 +238,9 @@ var refreshThumbnail = function () {
 }
 
 
-$(document).bind('refresh', function () {
+function refreshFileUploads() {
+  $('.upload-files').has('input[type="file"]').not(':blueimp-fileupload').each(initFileUpload);
+
   $('.list-item-file_admin').each(function () {
         refreshFileActions($(this),$(this).parent().hasClass('just-view'), $(this).parent().hasClass('delete-action'), $(this).parent().hasClass('thumbnail-action'));
         refreshThumbnail();
@@ -270,10 +259,9 @@ $(document).bind('refresh', function () {
     });
   });
 
-  var node_name = $('#edit_path').val();
-  var tmp_files_dir = ($('#tmp_files_dir').val());
-
   $('.file-preview').each(function () {
+    var node_name = $(this).closest('ul.list').data('node') || $('#edit_path').val();
+    var tmp_files_dir = uploadForm($(this)).find('input[name=tmp_upload_dir]').val() || $('#tmp_files_dir').val();
     var filelink = $(this).parent().find('.file-link');
     var filename = filelink.data('filename');
     var tag_attr = (filelink.data('filenew') != undefined) ? ('tmp_path=' + tmp_files_dir) : ('node=' + node_name);
@@ -291,7 +279,11 @@ $(document).bind('refresh', function () {
   //   var qtag_suggestion = '/qtag/[FILE_QTAG_SUGGESTION|' + tag_attr + ':' + encodeURIComponent(filename) + ']';
   //   $(this).load(qtag_suggestion);
   // });
-});
+}
+
+$(document).on('refresh', refreshFileUploads);
+refreshFileUploads();
+
 function imageToggleZoom() {
   const image = $(this).find('img');
   if (!image.length) return;
@@ -312,7 +304,10 @@ $(document).bind('shadow_save', function () {
       shadowConfirmClose = confirm('Upload of files still in progress. Are you sure you want to save?');
     }
   });
-  if(files.length){
+  var files = $('.shadow-content .upload-files').map(function () {
+    return $(this).data('uploadedFiles');
+  }).get();
+  if (files.length) {
      // Dispatch a custom event when the form submission
     var event = new CustomEvent('fileSubmission', {
       detail: {
