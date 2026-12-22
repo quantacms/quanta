@@ -11,9 +11,10 @@
 
 use std::cell::RefCell;
 use std::io::{self, Read, Write};
+use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -39,6 +40,98 @@ pub fn read_frame(s: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut body = vec![0u8; len as usize];
     s.read_exact(&mut body)?;
     Ok(body)
+}
+
+// ---------------------------------------------------------------------------
+// Server (daemon side): one connection of a client.
+// ---------------------------------------------------------------------------
+
+/// How long a frame may take from its first byte to its last.
+pub const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A connection that is never waited for. The daemon has one thread, and while
+/// it waits it sends no heartbeat, which puts every worker on the slow path.
+pub struct Peer {
+    stream: UnixStream,
+    buf: Vec<u8>,
+    /// When the frame that is incomplete in `buf` began.
+    since: Option<Instant>,
+    pub last_used: Instant,
+}
+
+impl Peer {
+    pub fn new(stream: UnixStream) -> io::Result<Peer> {
+        stream.set_nonblocking(true)?;
+        Ok(Peer { stream, buf: Vec::new(), since: None, last_used: Instant::now() })
+    }
+
+    /// Take what has arrived and return the frames that are complete. An error
+    /// means the client is gone or does not follow the protocol: drop it.
+    pub fn receive(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let mut chunk = [0u8; 16 << 10];
+        match self.stream.read(&mut chunk) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
+            Err(e) => return Err(e),
+        }
+        self.last_used = Instant::now();
+        let mut frames = Vec::new();
+        while let Some(head) = self.buf.first_chunk::<4>() {
+            let len = u32::from_le_bytes(*head);
+            if len > MAX_FRAME {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
+            }
+            let end = 4 + len as usize;
+            if self.buf.len() < end {
+                break;
+            }
+            frames.push(self.buf[4..end].to_vec());
+            self.buf.drain(..end);
+            self.since = None;
+        }
+        if self.buf.is_empty() {
+            self.since = None;
+        } else {
+            self.since.get_or_insert_with(Instant::now);
+        }
+        Ok(frames)
+    }
+
+    /// An answer fits the socket's buffer, unless the client reads none of them.
+    pub fn answer(&mut self, body: &[u8]) -> io::Result<()> {
+        write_frame(&mut self.stream, body)
+    }
+
+    /// Whether the frame it is sending has taken too long.
+    pub fn is_late(&self) -> bool {
+        self.since.is_some_and(|t| t.elapsed() > FRAME_TIMEOUT)
+    }
+}
+
+impl AsRawFd for Peer {
+    fn as_raw_fd(&self) -> RawFd {
+        self.stream.as_raw_fd()
+    }
+}
+
+/// The user at the other end of the connection.
+pub fn peer_uid(s: &UnixStream) -> io::Result<libc::uid_t> {
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let r = unsafe {
+        libc::getsockopt(
+            s.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
+    if r != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(cred.uid)
 }
 
 // ---------------------------------------------------------------------------
@@ -162,4 +255,46 @@ pub fn ack_ok(ack: &Value) -> bool {
 
 pub fn ack_u64(ack: &Value, key: &str) -> Option<u64> {
     ack.get(key).and_then(Value::as_u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_is_handed_over_once_it_is_whole() {
+        let (mut c, s) = UnixStream::pair().unwrap();
+        let mut p = Peer::new(s).unwrap();
+        assert_eq!(p.receive().unwrap().len(), 0, "nothing there, and no waiting for it");
+
+        let mut two = Vec::new();
+        write_frame(&mut two, b"one").unwrap();
+        write_frame(&mut two, b"two").unwrap();
+        c.write_all(&two[..9]).unwrap();
+        assert_eq!(p.receive().unwrap(), vec![b"one".to_vec()]);
+        assert!(p.since.is_some() && !p.is_late());
+        c.write_all(&two[9..]).unwrap();
+        assert_eq!(p.receive().unwrap(), vec![b"two".to_vec()]);
+        assert!(p.since.is_none());
+
+        // Bytes that keep coming do not buy time.
+        c.write_all(&8u32.to_le_bytes()).unwrap();
+        p.receive().unwrap();
+        p.since = Instant::now().checked_sub(FRAME_TIMEOUT * 2);
+        c.write_all(b"x").unwrap();
+        p.receive().unwrap();
+        assert!(p.is_late());
+
+        assert_eq!(peer_uid(&c).unwrap(), unsafe { libc::geteuid() });
+        drop(c);
+        assert!(p.receive().is_err());
+    }
+
+    #[test]
+    fn a_frame_too_large_ends_the_connection() {
+        let (mut c, s) = UnixStream::pair().unwrap();
+        let mut p = Peer::new(s).unwrap();
+        c.write_all(&(MAX_FRAME + 1).to_le_bytes()).unwrap();
+        assert!(p.receive().is_err());
+    }
 }

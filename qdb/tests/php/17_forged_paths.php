@@ -34,6 +34,25 @@ function daemon_request(array $msg): array
     return json_decode(stream_get_contents($s, $len), true);
 }
 
+foreach (['/', '', '../..', "$outside/dir"] as $rel) {
+    foreach ([['op' => 'upsert', 'name' => 'forged', 'rel_path' => $rel], ['op' => 'move', 'name' => 'x', 'from_rel' => '', 'to_rel' => $rel]] as $msg) {
+        eq(daemon_request($msg)['ok'], false, "the daemon refuses to {$msg['op']} '$rel'");
+    }
+}
+eq(daemon_request(['op' => 'upsert', 'name' => 'home', 'rel_path' => 'home/child'])['ok'], false, "a node can't be given another's directory");
+eq(daemon_request(['op' => 'upsert', 'name' => 'child', 'rel_path' => 'home/child'])['ok'], true, 'its own is accepted');
+
+// A client that sends a frame byte by byte.
+$slow = stream_socket_client('unix://' . ini_get('quanta_db.socket_path'), $no, $err, 5);
+fwrite($slow, pack('V', 1 << 20));
+for ($i = 0; $i < 3; $i++) {
+    fwrite($slow, ' ');
+    $t = microtime(true);
+    QuantaDb::put('child', ['title' => "Child $i"]);
+    ok(microtime(true) - $t < 0.2 && QuantaDb::coherent(), 'a slow client keeps nobody waiting');
+    usleep(300000);
+}
+
 foreach (['absolute' => "$outside/dir", 'dots' => '../' . basename($outside) . '/dir'] as $kind => $rel) {
     daemon_request(['op' => 'upsert', 'name' => 'forged', 'rel_path' => $rel]);
     eq(QuantaDb::path('forged'), null, "$kind: the name does not resolve");
