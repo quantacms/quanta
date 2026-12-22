@@ -557,16 +557,67 @@ class Environment extends DataContainer {
     $protocol = $this->getProtocol();
     $secure = ($protocol === 'https');
 
+    // Only the server reads the cookie, and only an ID it made is accepted.
+    ini_set('session.cookie_httponly', '1');
+    ini_set('session.use_strict_mode', '1');
+
     if (PHP_VERSION_ID >= 70300) {
       session_set_cookie_params([
+        // None, so a session works in a page embedded by another site. The
+        // cookie is then sent whoever makes the request: see checkOrigin().
         'samesite' => $secure ? 'None' : 'Lax', // None requires Secure=true
         'secure' => $secure,
+        'httponly' => TRUE,
       ]);
     } else {
       ini_set('session.cookie_samesite', $secure ? 'None' : 'Lax');
       ini_set('session.cookie_secure', $secure ? '1' : '0');
     }
     session_start();
+  }
+
+  /**
+   * Refuse a request to change something that another site made.
+   *
+   * The browser adds the session cookie whichever site makes the request, so
+   * the cookie doesn't show the user meant it. Where the request comes from
+   * does, and the browser says so in headers a page can't set.
+   */
+  public function checkOrigin() {
+    $changes = !empty($this->request_json->action) || isset($_REQUEST['form_submit']) || !empty($_FILES) || isset($_REQUEST[Node::NODE_ACTION_DELETE_FILE]);
+    if (!$changes || $this->isOwnRequest()) {
+      return;
+    }
+    Logger::get()->warning('Refused a request made from another site.', array(
+      'origin' => isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : NULL,
+    ));
+    http_response_code(403);
+    header('Cache-Control: no-store');
+    exit('403 - Forbidden.');
+  }
+
+  /**
+   * Whether a request comes from this site, or from no browser at all.
+   *
+   * @return bool
+   *   FALSE if another site made it, or may have.
+   */
+  protected function isOwnRequest() {
+    $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : NULL;
+    // "none" is an address the user opened, a link in an e-mail included.
+    if (isset($_SERVER['HTTP_SEC_FETCH_SITE'])) {
+      return $_SERVER['HTTP_SEC_FETCH_SITE'] === 'same-origin';
+    }
+    // Browsers leave that header out over plain HTTP, and old ones always do.
+    $source = ($origin !== NULL) ? $origin : (isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : NULL);
+    if ($source !== NULL) {
+      $parts = parse_url($source);
+      $host = isset($parts['host']) ? $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') : '';
+      return isset($_SERVER['HTTP_HOST']) && strcasecmp($host, $_SERVER['HTTP_HOST']) === 0;
+    }
+    // Nothing says where it comes from. A browser always says it for a POST,
+    // and a client that isn't one sends a session only on purpose.
+    return $_SERVER['REQUEST_METHOD'] === 'POST' || !isset($_COOKIE[session_name()]);
   }
 
   /**

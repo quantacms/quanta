@@ -161,12 +161,12 @@ class UserFactory {
             switch ($key) {
               case 'first_name':
                 if (!empty($value)) {
-                  $user->setFirstName($value);
+                  $user->setFirstName(strip_tags($value));
                 }
                 break;
               case 'last_name':
                 if (!empty($value)) {
-                  $user->setLastName($value);
+                  $user->setLastName(strip_tags($value));
                 }
               break;
 
@@ -178,7 +178,7 @@ class UserFactory {
 
               case 'edit_title':
                 if (!empty($value)) {
-                  $user->setTitle($value);
+                  $user->setTitle(strip_tags($value));
                 }
               break;
               
@@ -210,6 +210,7 @@ class UserFactory {
           // switches the session to the edited account: save() already
           // refreshes the session when the edited account is the current user.
           if ($action == \Quanta\Common\User::USER_ACTION_REGISTER) {
+            User::renewSession();
             $user->rebuildSession();
           }
       }
@@ -304,8 +305,10 @@ class UserFactory {
   }
 
   /**
-   * Encrypts a text into a password.
-   * TODO: create a hook to change the default algohoritm.
+   * Hash a password, to be stored.
+   *
+   * Each call gives a different hash of the same password: compare a password
+   * with checkPassword(), never by hashing it again.
    *
    * @param string $pass
    *   The non-encrypted password.
@@ -314,11 +317,43 @@ class UserFactory {
    *   The encrypted password.
    */
   public static function passwordEncrypt($pass) {
+    return password_hash((string) $pass, PASSWORD_DEFAULT);
+  }
+
+  /**
+   * The hash passwords were stored with before password_hash().
+   *
+   * Only for checking an account that hasn't logged in since.
+   *
+   * @param string $pass
+   *   The non-encrypted password.
+   *
+   * @return string
+   *   The old hash.
+   */
+  protected static function legacyPasswordHash($pass) {
     return substr((md5(substr($pass, 0, 5) . 'ABC' . substr($pass, 5, 2) . 'nginE')) . md5($pass), 0, 50);
   }
 
-    /**
+  /**
+   * Whether a user's stored password should be hashed again.
+   *
+   * @param Node $user
+   *   The User Node.
+   *
+   * @return bool
+   *   TRUE for a hash of the old kind, or weaker than those made now.
+   */
+  public static function passwordNeedsRehash($user) {
+    return password_needs_rehash((string) $user->json->password, PASSWORD_DEFAULT);
+  }
+
+  /**
    * Check if the user entered a correct password.
+   *
+   * After too many wrong passwords no password is accepted for a while, the
+   * right one included. The limit is kept here because sites check passwords
+   * in their own login forms too.
    *
    * @param Node $user
    *   The User Node.
@@ -328,12 +363,116 @@ class UserFactory {
    * @return bool
    *   Return true if the user/pass combination matches.
    */
-  public static function checkPassword($user,$password) {
-    if (!isset($user->json->password)) {
+  public static function checkPassword($user, $password) {
+    if (!is_string($password) || self::loginBlocked($user)) {
       return FALSE;
     }
-    // We compare with the encrypted password.
-    return ($user->json->password == UserFactory::passwordEncrypt($password));
+    $stored = isset($user->json->password) ? (string) $user->json->password : '';
+    if ($stored === '') {
+      // As much work as for a real account, so the time taken doesn't tell
+      // which accounts exist.
+      self::passwordEncrypt($password);
+      $matches = FALSE;
+    }
+    elseif (password_get_info($stored)['algoName'] === 'unknown') {
+      $matches = hash_equals($stored, self::legacyPasswordHash($password));
+      if (!$matches) {
+        self::passwordEncrypt($password);
+      }
+    }
+    else {
+      $matches = password_verify($password, $stored);
+    }
+    self::recordLoginAttempt($user, $matches);
+    return $matches;
+  }
+
+  /**
+   * Whether too many wrong passwords were entered for a user.
+   *
+   * @param Node $user
+   *   The User Node.
+   *
+   * @return bool
+   *   TRUE if no password is accepted from this address for now.
+   */
+  public static function loginBlocked($user) {
+    $file = self::loginAttemptsFile($user);
+    $failures = is_file($file) ? json_decode((string) file_get_contents($file), TRUE) : NULL;
+    return is_array($failures) && count(self::recentFailures($failures)) >= User::LOGIN_MAX_FAILURES;
+  }
+
+  /**
+   * Remember a wrong password, or forget the earlier ones after a right one.
+   *
+   * @param Node $user
+   *   The User Node.
+   * @param bool $success
+   *   Whether the password was right.
+   */
+  protected static function recordLoginAttempt($user, $success) {
+    $file = self::loginAttemptsFile($user);
+    if ($success) {
+      if (is_file($file)) {
+        file_put_contents($file, '[]', LOCK_EX);
+      }
+      return;
+    }
+    if (!is_dir(dirname($file))) {
+      @mkdir(dirname($file), 0700, TRUE);
+    }
+    $handle = @fopen($file, 'c+');
+    if (!$handle) {
+      Logger::get()->error('Wrong passwords are not limited: the attempts could not be written.', array('file' => $file));
+      return;
+    }
+    flock($handle, LOCK_EX);
+    $failures = json_decode((string) stream_get_contents($handle), TRUE);
+    $failures = self::recentFailures(is_array($failures) ? $failures : array());
+    $failures[] = time();
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, json_encode(array_slice($failures, -User::LOGIN_MAX_FAILURES)));
+    fclose($handle);
+  }
+
+  /**
+   * The failures that still count.
+   *
+   * @param array $failures
+   *   Times of wrong passwords.
+   *
+   * @return array
+   *   Those recent enough.
+   */
+  protected static function recentFailures(array $failures) {
+    $since = time() - User::LOGIN_FAILURES_PERIOD;
+    return array_values(array_filter($failures, function ($time) use ($since) {
+      return $time > $since;
+    }));
+  }
+
+  /**
+   * The file counting wrong passwords for a user, from the visitor's address.
+   *
+   * Counted per address, so that others can't lock a user out from theirs.
+   * The name is cut short, so there is a limited number of files however many
+   * names are tried.
+   *
+   * @param Node $user
+   *   The User Node.
+   *
+   * @return string
+   *   The file's path.
+   */
+  protected static function loginAttemptsFile($user) {
+    $address = isset($_SERVER['REMOTE_ADDR']) ? (string) @inet_pton($_SERVER['REMOTE_ADDR']) : '';
+    // One visitor has a whole /64 of IPv6 addresses.
+    if (strlen($address) == 16) {
+      $address = substr($address, 0, 8);
+    }
+    $key = hash('sha256', strtolower((string) $user->getName()) . '|' . bin2hex($address));
+    return $user->getEnv()->dir['tmp'] . '/logins/' . substr($key, 0, 4) . '.json';
   }
 
   public static function generateToken(Environment $env, $user_name, $expiration_days = 30){

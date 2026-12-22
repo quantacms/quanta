@@ -14,7 +14,7 @@ class FormItemString extends FormItem {
    */
   public function render() {
     $this->html_params['type'] = $this->getType();
-    $this->html_params['value'] = $this->getDefaultValue();
+    $this->html_params['value'] = $this->getRenderedValue();
 
     if (!empty($this->getAttribute('size'))) {
       $this->html_params['size'] = $this->getAttribute('size');

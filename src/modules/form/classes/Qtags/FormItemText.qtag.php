@@ -23,7 +23,7 @@ class FormItemText extends FormItem {
     $this->html_params['cols'] = (($cols > 0) ? $cols : 50);
     $this->html_params['rows'] = (($rows > 0) ? $rows : 10);
 
-    $this->html_body = $this->getDefaultValue();
+    $this->html_body = $this->getRenderedValue();
     return parent::render();
   }
 }

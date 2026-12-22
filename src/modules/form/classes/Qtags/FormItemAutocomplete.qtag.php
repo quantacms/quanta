@@ -19,8 +19,11 @@ class FormItemAutocomplete extends FormItemString {
       $this->getFormState()->attach('form_autocomplete_css', $autocomplete_css->render() . $autocomplete_css_themes->render());
      
     }
-    if(!empty($this->getAttribute('list_filter'))){
-      $this->html_params['data-list-filter'] =  $this->getAttribute('list_filter');
+    if (!empty($this->getAttribute('node'))) {
+      $source = \Quanta\Common\FormFactory::signAutocompleteSource($this->env, $this->getAttribute('node'), $this->getAttribute('list_filter'));
+      if ($source !== NULL) {
+        $this->html_params['data-autocomplete-source'] = $source;
+      }
     }
     $this->addClass('autocomplete');
     return parent::render();

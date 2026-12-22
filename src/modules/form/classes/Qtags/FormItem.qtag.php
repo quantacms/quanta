@@ -512,6 +512,20 @@
     }
 
     /**
+     * The value of a form item, to be put in the page.
+     *
+     * A submitted value comes from the request: it is escaped here, not when
+     * loaded, so that validation sees what the user entered.
+     *
+     * @return mixed
+     *   The value, safe in HTML if it was submitted.
+     */
+    public function getRenderedValue() {
+      $value = $this->getDefaultValue();
+      return empty($this->getSubmittedValue()) ? $value : \Quanta\Common\Api::request_text($value);
+    }
+
+    /**
      * Return the default value of a form item.
      *
      * @return mixed
