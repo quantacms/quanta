@@ -1,0 +1,15 @@
+{
+  "title": "At the water’s edge",
+  "teaser": "A coastal notebook",
+  "body": "<p>Short field notes from a mile of shoreline, between the last streetlight and the first buoy.</p>",
+  "author": "administrator",
+  "timestamp": 1767225600,
+  "thumbnail": null,
+  "status": "node-status-published",
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  }
+}
