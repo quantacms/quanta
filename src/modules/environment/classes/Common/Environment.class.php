@@ -91,8 +91,8 @@ class Environment extends DataContainer {
    */
   public function __construct($host = NULL, $request_uri = NULL, $docroot = NULL) {
     if (empty($host)) {
-      $full_host = strtolower($_SERVER['HTTP_HOST']);
-      $host = explode(':', $full_host)[0];
+      $host = self::requestedHost();
+      $requested = TRUE;
     }
     $this->host = $host;
     if ($request_uri == NULL && !empty($_SERVER['REQUEST_URI'])) {
@@ -122,6 +122,11 @@ class Environment extends DataContainer {
 
     if ($docroot == NULL) {
       $docroot = $_SERVER['DOCUMENT_ROOT'];
+    }
+    // Nothing may be built from the name of a site that isn't here: its
+    // directories would be created for any name a visitor makes up.
+    if (!empty($requested) && ($host === '' || !is_dir($docroot . '/sites/' . $host))) {
+      self::refuseHost();
     }
     $this->site_url =  $this->getProtocol() . '://' . $this->host;
     // TODO: move request_uri in data.
@@ -153,6 +158,31 @@ class Environment extends DataContainer {
       $this->request_json = json_decode($_REQUEST['json']);
     }
     $this->setData('timestamp', time());
+  }
+
+  /**
+   * The host name the visitor asked for, without the port.
+   *
+   * @return string
+   *   The name in lower case. Empty if it isn't a valid host name.
+   */
+  private static function requestedHost() {
+    $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $host = preg_replace('/\.?(:[0-9]*)?$/D', '', $host, 1);
+    // Letters, digits, hyphens and underscores, in parts separated by dots.
+    return preg_match('/^[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})*$/D', $host) ? $host : '';
+  }
+
+  /**
+   * Answer a request for a site that isn't on this server.
+   */
+  private static function refuseHost() {
+    if (!headers_sent()) {
+      http_response_code(421);
+      header('Content-Type: text/plain; charset=utf-8');
+      header('Cache-Control: no-store');
+    }
+    exit("There is no site with this name here.\n");
   }
 
   /**
