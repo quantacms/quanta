@@ -63,30 +63,49 @@ function form_boot(Environment $env, array $vars) {
  *
  * Fetch autocomplete results for a form autocomplete field.
  *
+ * What is searched comes from the form, signed when the field was rendered.
+ * Only nodes the current user may view are returned.
+ *
  * @param Environment $env
  *   The Environment.
  * @param $vars
  *   An array of variables.
- * @param $env
- * @param $vars
+ *
+ * @return string
+ *   The matching nodes, as JSON.
  */
 function _form_json_autocomplete_results($env, $vars) {
   header("Content-type: application/json");
-  $attributes = array();
-  if(isset($_REQUEST['list_filter'])){
-    $attributes['list_filter'] = $_REQUEST['list_filter'];
+  $source = \Quanta\Common\FormFactory::readAutocompleteSource($env, isset($_REQUEST['source']) ? $_REQUEST['source'] : NULL);
+  $search_string = isset($_REQUEST['search_string']) ? $_REQUEST['search_string'] : NULL;
+  if ($source === NULL || !is_string($search_string) || trim($search_string) === '') {
+    return json_encode(array());
   }
-  $items = new \Quanta\Common\DirList($env, $_REQUEST['search_node'], NULL, $attributes);
-  $results = array();
-  $autocomplete_results = $items->getItems();
-  foreach ($autocomplete_results as $node) {
+  list($search_node, $list_filter) = $source;
 
-    // TODO: check user access.
-    if (strpos(strtolower($node->getTitle()), strtolower($_REQUEST['search_string'])) !== FALSE) {
+  $attributes = array();
+  if ($list_filter !== '') {
+    $attributes['list_filter'] = $list_filter;
+  }
+  $items = new \Quanta\Common\DirList($env, $search_node, NULL, $attributes);
+  // A list of the site's root has no node of its own.
+  $container = $items->getNode();
+  if ($container !== NULL && $container->isForbidden()) {
+    return json_encode(array());
+  }
+  $results = array();
+  foreach ($items->getItems() as $node) {
+    if ($node->isForbidden()) {
+      continue;
+    }
+    if (strpos(strtolower((string) $node->getTitle()), strtolower($search_string)) !== FALSE) {
       $results[] = array(
         'name' => $node->getName(),
         'title' => $node->getTitle(),
       );
+      if (count($results) >= \Quanta\Common\FormFactory::AUTOCOMPLETE_MAX_RESULTS) {
+        break;
+      }
     }
   }
   return json_encode($results);
