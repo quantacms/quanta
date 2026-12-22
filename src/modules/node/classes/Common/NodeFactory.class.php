@@ -542,7 +542,7 @@
           else {
             // A node that doesn't exist yet is added to its father, whichever
             // action the request names.
-            $access_check = trim((string) $node_name) !== '' && NodeAccess::check($env, Node::NODE_ACTION_ADD, array('node' => $node->father));
+            $access_check = NodeAccess::check($env, Node::NODE_ACTION_ADD, array('node' => $node->father));
             // Setup the path of the node to be created.
             $node->path = $node->father->path . '/' . $node_name;
             $node->setAuthor($user->getName());
@@ -645,8 +645,15 @@
                 }
               }
             }
+            // A node without a name would be saved in its father's directory. What
+            // the form says about an empty title is up to its own validation.
+            $valid = $node->validate() && $validation_status && $vars['form_validated'];
+            if ($valid && trim((string) $node->getName()) === '') {
+              new Message($env, t('Node title can not be empty.'), Message::MESSAGE_WARNING, Message::MESSAGE_TYPE_VALIDATION);
+              $valid = FALSE;
+            }
             // If the node is validated, proceed with saving it.
-            if ($node->validate() && $validation_status && $vars['form_validated']) {
+            if ($valid) {
               $node->save();
               // Hook node_add_complete, node_edit_complete, etc.
               $env->hook($action . '_complete', $vars);
