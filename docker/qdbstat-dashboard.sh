@@ -22,12 +22,12 @@
 #   * the default address is loopback (127.0.0.1:9110), reachable with
 #     `kubectl port-forward` but not from the cluster. Binding 0.0.0.0 is
 #     possible and has to be typed;
-#   * QUANTA_DB_DASHBOARD_TOKEN, if set, is required for everything the page
-#     loads from the site (the page itself loads without it and asks for it).
-#     Set it for anything wider than loopback -- an address is not access
-#     control. Export is off without it: one archive is the whole site, and a
-#     loopback port is reachable from any web page in the browser through DNS
-#     rebinding.
+#   * QUANTA_DB_DASHBOARD_TOKEN is required for everything the page loads from
+#     the site (the page itself loads without it and asks for it). Unset,
+#     qdbstat makes one up at every start and prints the address with it to
+#     this log. Loopback is no exception: an address is not access control, and
+#     a loopback port is reachable from any web page in the browser through DNS
+#     rebinding. Export is off until one is set.
 #
 # QUANTA_DB_DASHBOARD_BASE_PATH is read by qdbstat itself (not here) and names
 # the URL prefix the dashboard is reached at, for an ingress that routes a
@@ -52,8 +52,8 @@ case "$LISTEN" in
     *)
         if [ -z "${QUANTA_DB_DASHBOARD_TOKEN:-}" ]; then
             echo "qdbstat-dashboard: WARNING -- listening on $LISTEN with no" \
-                 "QUANTA_DB_DASHBOARD_TOKEN. Anything that can reach this port can read" \
-                 "every document in the site." >&2
+                 "QUANTA_DB_DASHBOARD_TOKEN. The one made up below is good for every" \
+                 "document in the site and changes with every start." >&2
         fi
         ;;
 esac

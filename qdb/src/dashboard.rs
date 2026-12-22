@@ -21,8 +21,8 @@
 //!     `transfer`, the only module here that turns a request into a path.
 //!   * **It serves content, not counters.** `/metrics` deliberately exposes no
 //!     paths and no document bodies; this exposes both. Hence a loopback
-//!     default and the optional shared-secret check below, where the exporter
-//!     needs neither.
+//!     default and the shared-secret check below, where the exporter needs
+//!     neither.
 //!
 //! Export and import (`transfer`) are the exception to the first rule: an
 //! archive is a backup, so it is made from the files, which are the source of
@@ -1143,6 +1143,13 @@ fn secret_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
+/// A secret for a dashboard nobody configured one for: 128 bits, in hex.
+pub fn random_token() -> std::io::Result<String> {
+    let mut b = [0u8; 16];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
 /// What the client presented, from either accepted place.
 ///
 /// The header is the right way; `?token=` exists because a dashboard is opened
@@ -1524,12 +1531,6 @@ pub fn serve(cfg: Config, stats: StatsFn) -> Result<(), String> {
         "qdbstat: serving the qdb dashboard on http://{}{}/",
         cfg.addr, cfg.base_path
     );
-    if cfg.token.is_none() {
-        eprintln!(
-            "qdbstat: dashboard is UNAUTHENTICATED (it serves node paths and document \
-             content); set QUANTA_DB_DASHBOARD_TOKEN to require a shared secret"
-        );
-    }
     let t = &cfg.transfer;
     match (&t.root, t.import) {
         (None, _) => eprintln!("qdbstat: export and import are unavailable: no data root"),

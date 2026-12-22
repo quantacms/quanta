@@ -72,8 +72,9 @@ OPTIONS:
                            killed (default: 127.0.0.1:9110, or
                            $QUANTA_DB_DASHBOARD_LISTEN). Unlike --listen this
                            serves node paths and document content, so it binds
-                           loopback unless told otherwise and honours
-                           $QUANTA_DB_DASHBOARD_TOKEN as a shared secret.
+                           loopback unless told otherwise, and asks for the
+                           shared secret $QUANTA_DB_DASHBOARD_TOKEN. Without
+                           one it makes one up and prints the address with it.
         --base-path <PATH> URL prefix the dashboard is reached at, e.g. /qdb
                            (default: none, or $QUANTA_DB_DASHBOARD_BASE_PATH).
                            Set it when an ingress routes a sub-path here: the
@@ -1714,13 +1715,12 @@ fn transfer_policy(a: &Args, has_token: bool) -> transfer::Policy {
         None
     };
     // An archive is the whole site in one download, payload files and
-    // templates included. A dashboard with no token on loopback can be read
-    // by any web page open in the same browser, through DNS rebinding, so
-    // export takes the token as import does.
+    // templates included, so it takes a secret somebody chose, as import does,
+    // and not one made up at start and printed to the log.
     let export_off = if !has_token {
         Some(
             "It needs QUANTA_DB_DASHBOARD_TOKEN: an archive is the whole site in one download, and \
-             without a token any web page open in the same browser could fetch it.",
+             the token made up at start is in the log.",
         )
     } else {
         None
@@ -1779,16 +1779,36 @@ fn main() {
     }
 
     if let Some(addr) = args.dashboard.clone() {
-        let token = std::env::var("QUANTA_DB_DASHBOARD_TOKEN")
+        let set = std::env::var("QUANTA_DB_DASHBOARD_TOKEN")
             .ok()
             .filter(|v| !v.is_empty());
-        let transfer = transfer_policy(&args, token.is_some());
+        let transfer = transfer_policy(&args, set.is_some());
+        let base_path = dashboard::normalize_base(&args.base_path);
+        // Never without one. An address is not access control: a port on
+        // loopback is open to every process here and, through DNS rebinding,
+        // to every web page in a browser that a tunnel makes it reachable from.
+        let token = match set {
+            Some(t) => t,
+            None => match dashboard::random_token() {
+                Ok(t) => {
+                    eprintln!(
+                        "qdbstat: QUANTA_DB_DASHBOARD_TOKEN is not set; until the next start the \
+                         dashboard is at http://{addr}{base_path}/?token={t}"
+                    );
+                    t
+                }
+                Err(e) => {
+                    eprintln!("qdbstat: cannot make a dashboard token: {e}");
+                    std::process::exit(2);
+                }
+            },
+        };
         let cfg = dashboard::Config {
             addr,
             shm_path,
             data_dir,
-            token,
-            base_path: dashboard::normalize_base(&args.base_path),
+            token: Some(token),
+            base_path,
             transfer,
         };
         if let Err(e) = dashboard::serve(cfg, dashboard_stats) {

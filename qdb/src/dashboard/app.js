@@ -13,8 +13,9 @@
 
 /* The access token, when the server is configured with one. It comes from
    the page URL (`?token=`, for a link pasted into a browser) or from the
-   sign-in card the page shows when the API answers 401, which keeps it for
-   this tab -- or this browser, if asked -- so a reload does not ask again.
+   sign-in card the page shows when the API answers 401. Either way it is kept
+   for this tab -- or this browser, if asked -- so a reload does not ask again,
+   and taken out of the address, so it is not copied along with it.
    Kept out of the DOM so it is not copied into anything rendered. */
 const tokenStore = {
   // Per path: dashboards mounted under different prefixes of one origin are
@@ -33,7 +34,13 @@ const tokenStore = {
 };
 const URL_TOKEN = new URLSearchParams(location.search).get("token");
 let TOKEN = URL_TOKEN || tokenStore.get();
-let tokenFrom = URL_TOKEN ? "url" : TOKEN ? "store" : null;
+let tokenFrom = TOKEN ? "store" : null;
+if (URL_TOKEN) {
+  tokenStore.set(URL_TOKEN, false);
+  const u = new URL(location.href);
+  u.searchParams.delete("token");
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+}
 
 /* The token goes as an Authorization header wherever the page can set one, so
    it stays out of URLs and the access logs they end up in. A header value has
@@ -1960,13 +1967,6 @@ const signIn = {
     TOKEN = t;
     tokenFrom = "store";
     tokenStore.set(t, remember);
-    // A token in the address that the server turned down would win again on
-    // the next reload; the one just accepted replaces it.
-    if (URL_TOKEN !== null) {
-      const u = new URL(location.href);
-      u.searchParams.delete("token");
-      history.replaceState(null, "", u.pathname + u.search + u.hash);
-    }
     this.node.remove();
     this.node = null;
     paintSignOut();
@@ -1976,9 +1976,8 @@ const signIn = {
   },
 };
 
-/* Signing out forgets a token the page kept. One that came in the address is
-   the address's to keep, so there is nothing here to undo for it. A reload
-   then starts clean, with nothing of the site left on screen. */
+/* Signing out forgets the token the page kept. A reload then starts clean,
+   with nothing of the site left on screen. */
 function paintSignOut() {
   const old = $("#signout");
   if (old) old.remove();
