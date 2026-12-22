@@ -256,7 +256,7 @@ reading a lifetime share: <code>quanta_db_fallback_read_ratio</code> is exported
 convenience but dilutes with uptime and cannot tell a live episode from an old
 one — <code>rate(quanta_db_served_total{source=&quot;fallback&quot;}[5m])</code> can.</p>
 <h3 id="web-dashboard">Web dashboard<a class="prose__anchor" href="#web-dashboard" aria-label="Link to this section">#</a></h3>
-<p><code>--dashboard</code> serves a read-only browser for <strong>what the index actually holds</strong>:
+<p><code>--dashboard</code> serves a browser for <strong>what the index actually holds</strong>:
 the node tree, each node&#39;s father, children and inlinks, and the document files
 themselves. Where <code>qdbstat</code> and <code>/metrics</code> answer &quot;is the index healthy&quot;,
 this answers &quot;what is in it&quot; — which node is missing, which document failed to
@@ -282,11 +282,23 @@ serving changes when it is on.</p>
 </tr>
 <tr>
 <td><code>QUANTA_DB_DASHBOARD_TOKEN</code></td>
-<td>Optional shared secret. When set, every route but <code>/healthz</code> requires <code>Authorization: Bearer &lt;token&gt;</code> or <code>?token=&lt;token&gt;</code></td>
+<td>Shared secret every <code>/api/*</code> route requires, as <code>Authorization: Bearer &lt;token&gt;</code> or <code>?token=&lt;token&gt;</code>. The page itself loads without it and asks for the token when the URL does not carry one. Unset, one is made up at every start and printed to the log with the address. Export and import need it set</td>
 </tr>
 <tr>
 <td><code>QUANTA_DB_DASHBOARD_BASE_PATH</code></td>
 <td>URL prefix it is served under, e.g. <code>/qdb</code>. Empty (default) means the root</td>
+</tr>
+<tr>
+<td><code>QUANTA_DB_DASHBOARD_IMPORT</code></td>
+<td><code>on</code> (or <code>--allow-import</code>) turns on import, the one route that writes. Needs the token too</td>
+</tr>
+<tr>
+<td><code>QUANTA_DB_DASHBOARD_IMPORT_MAX_MB</code></td>
+<td>Largest archive an import accepts, counted as what it expands to. Default <code>2048</code></td>
+</tr>
+<tr>
+<td><code>QUANTA_DB_TRASHBIN_DIR</code></td>
+<td>Where an import moves what it overwrites or removes. The Docker wrapper takes it from <code>quanta_db.trashbin_dir</code></td>
 </tr>
 </tbody></table>
 </div>
@@ -300,9 +312,9 @@ dashboard its own prefix rather than reaching for prefix-stripping middleware:</
 against the directory of the current URL — without the trailing slash they would
 resolve outside the prefix), and nothing outside it is served. That keeps the
 ingress plain: one path, one backend, no per-controller annotations.</p>
-<p>Three views: <strong>Files</strong> (the node tree and every document), <strong>Size</strong> (what each
-subtree weighs, as a treemap you can drill into) and <strong>Stats</strong> (the counters
-<code>qdbstat</code> prints, in HTML).</p>
+<p>Four views: <strong>Files</strong> (the node tree and every document), <strong>Size</strong> (what each
+subtree weighs, as a treemap you can drill into), <strong>Stats</strong> (the counters
+<code>qdbstat</code> prints, in HTML) and <strong>Export / Import</strong> (below).</p>
 <p>The Size view answers &quot;what is heavy, and where&quot; with two metrics that routinely
 disagree. <em>Documents on disk</em> sums each node&#39;s <code>data*.json</code>; <em>segment footprint</em>
 sums what each node costs in shared memory — record header, name, path, father,
@@ -311,7 +323,8 @@ translation documents is light on disk and heavy in the segment, because every
 node pays a record; one un-imaged 2 MB document is the reverse. The second
 metric is the one to open when sizing <code>/dev/shm</code>: nothing else in the tooling
 attributes segment bytes to a <em>subtree</em>.</p>
-<p><strong>Everything it shows comes from the shared-memory segment, never from disk.</strong>
+<p><strong>Everything it shows comes from the shared-memory segment, never from disk</strong>
+(export and import, which work on the files, are the exception).
 That is what makes it worth opening during an incident: it shows what a PHP
 worker would be served, so a node that is on disk but not in the answer is the
 finding, not a rendering bug. A document the daemon imaged is walked back into
@@ -320,15 +333,70 @@ rather than being fetched from the file.</p>
 <p>It reads the segment even with <code>quanta_db.metrics=off</code> — with no arena to name
 the active epoch it takes the highest one in the segment directory — so it still
 works on a box where no PHP worker has run.</p>
+<h4 id="export-and-import">Export and import<a class="prose__anchor" href="#export-and-import" aria-label="Link to this section">#</a></h4>
+<p>The Export / Import view moves parts of the data root between sites as a plain
+<code>.tar.gz</code> that <code>tar</code> itself can read. Parts are picked from a two-level tree,
+with a select-all: the root&#39;s directories (<code>db</code>, <code>_tpl</code>, …) and, under each,
+its subdirectories (<code>db/_users</code>, <code>db/_translations</code>, …). A whole group also
+carries the files directly inside it.</p>
+<ul>
+<li><strong>Export</strong> needs a token. It reads the files on disk, not the segment: an
+archive is a backup, so payload files and links travel too. Dot-prefixed names and <code>_modules</code>
+never do. A container link that points inside the root is written relative
+and made absolute again under the importing site&#39;s root, so an archive holds
+no deployment path. The archive leads with a manifest (<code>.qdb-export.json</code>)
+naming the parts it was taken at.</li>
+<li><strong>Import</strong> is off unless <code>QUANTA_DB_DASHBOARD_IMPORT=on</code> <em>and</em> a token are
+set. The page reads the archive&#39;s manifest in the browser and offers its
+parts before anything is uploaded. The server spools the upload and reads it
+twice. The first pass writes nothing: a path that climbs out of the root, a
+damaged or truncated archive, or a selected part the archive lacks refuses
+the whole import. The second applies it, each file by temp file and rename.<ul>
+<li><em>Merge</em> adds and overwrites; nothing else changes.</li>
+<li><em>Replace</em> makes each selected part exactly the archive&#39;s copy, removing
+what it lacks. It is refused for a part wider than the archive was
+exported at, so an export of <code>db/_users</code> can never replace all of <code>db</code>.
+A plain tar has no manifest to hold it to that, so every replace is
+previewed first: the archive goes up with <code>preview=1</code>, nothing is
+written, and the page lists everything the replace would remove (a
+directory once, with what is inside it). <em>Replace now</em> sends it again
+with <code>expect=&lt;the preview&#39;s digest&gt;</code>; if what it would remove has changed
+since, it is refused with nothing changed, and otherwise it removes that
+list and nothing more. The API refuses a replace without <code>expect</code>.</li>
+<li>Whatever an import overwrites or removes goes to the trash bin under
+<code>&lt;unix ts&gt;-import/</code>, never deleted. The daemon picks the changes up through
+inotify like any other write.</li>
+</ul>
+</li>
+</ul>
+<p>An upload is the raw archive as the request body, so a reverse proxy in front
+of the dashboard has to allow a body that size (nginx: <code>client_max_body_size</code>).
+Progress comes back as JSON lines while the import runs, so a long one does
+not sit behind a silent connection.</p>
 <p>Exposure is the one thing to decide deliberately. <code>/metrics</code> carries counters,
 sizes and epochs; this carries <strong>node paths and document bodies</strong>, i.e. the
 site&#39;s content. Hence the loopback default, which <code>kubectl port-forward</code> reaches
 and the cluster does not:</p>
 <div class="codeblock" data-lang="bash"><button class="codeblock__copy" type="button" data-copy>Copy</button><pre><code class="language-bash">kubectl port-forward &lt;pod&gt; 9110:9110   # with QUANTA_DB_DASHBOARD_LISTEN=127.0.0.1:9110</code></pre></div>
-<p>Set <code>QUANTA_DB_DASHBOARD_TOKEN</code> for anything wider — a bind address is not
-access control. The dashboard is read-only by construction (a <code>PROT_READ</code>
-mapping, no mutating route, and a node name from the URL is only ever a hash
-key, never a path), so the risk it carries is disclosure, not damage.</p>
+<p>A bind address is not access control, so there is always a token: a dashboard
+on loopback is still reachable from any web page open in the same browser,
+through DNS rebinding. Set <code>QUANTA_DB_DASHBOARD_TOKEN</code>, or take the one the
+dashboard makes up at every start and prints to its log, as an address to open.
+Only the page&#39;s own HTML, stylesheet and script (the same bytes
+in every deployment, naming no setting) and <code>/healthz</code> are served without it;
+the page asks for the token, checks it against the server, and keeps it for the
+tab, or for the browser if asked. It then sends it as an <code>Authorization</code>
+header, so it stays out of URLs and access logs, except on an export download,
+which is a plain link. Export and import need the token to be set: one archive
+is the whole site, users included, and a made-up token is in the log. Without import the dashboard is read-only by construction (a
+<code>PROT_READ</code> mapping, no mutating route, and a node name from the URL is only
+ever a hash key, never a path), so the risk it carries is disclosure, not
+damage. Import changes that, hence its two switches: the opt-in, and the token,
+which the write route checks again itself. A part name from the URL does reach
+the filesystem there, so it is checked component by component (no <code>..</code>, no
+dot-names, no <code>_modules</code>, no symlink below the first level, checked again
+before the first write), and the upload has to declare a gzip or tar content
+type, which no cross-site form can send.</p>
 <h2 id="build-test-docker">Build &amp; test (Docker)<a class="prose__anchor" href="#build-test-docker" aria-label="Link to this section">#</a></h2>
 <div class="codeblock" data-lang="bash"><button class="codeblock__copy" type="button" data-copy>Copy</button><pre><code class="language-bash"># Build the extension AND run the conformance suite (fails the build on red):
 docker build -t quanta-db quanta/qdb/

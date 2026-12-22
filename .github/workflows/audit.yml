@@ -1,0 +1,34 @@
+name: Audit dependencies
+
+# Known vulnerabilities in what the image is built from: the Rust crates of
+# qdb/ and the PHP packages. A new advisory needs no change here to appear, so
+# this runs on a schedule, and not with every pull request: it would fail one
+# for something it did not change.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  pull_request:
+    paths:
+      - 'qdb/Cargo.lock'
+      - 'composer.json'
+      - '.github/workflows/audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-deny --locked
+      - run: cargo deny --manifest-path qdb/Cargo.toml --locked check advisories
+
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: composer update --no-install --no-interaction --ignore-platform-reqs
+      - run: composer audit --locked

@@ -124,7 +124,14 @@ The boot file processes the request, bootstraps Quanta and renders. </p>
 <strong>PHP 8.5+</strong> including libraries: <strong>GD</strong>, <strong>CURL</strong>
 <strong>Composer</strong></p>
 <h3 id="for-apache-users">For Apache users:<a class="prose__anchor" href="#for-apache-users" aria-label="Link to this section">#</a></h3>
-<p>The <strong>rewrite</strong> and <strong>headers</strong> modules must be enabled.</p>
+<p>The <strong>rewrite</strong> and <strong>headers</strong> modules must be enabled.
+<code>AllowOverride All</code> must be set for the project&#39;s folder, as <code>.htaccess</code> holds the
+rules that keep site data and secrets private.</p>
+<h3 id="for-nginx-users">For Nginx users:<a class="prose__anchor" href="#for-nginx-users" aria-label="Link to this section">#</a></h3>
+<p>Start from <code>quanta-nginx.conf</code>. The project&#39;s folder is the web root, and site
+data, user records and the <code>.env</code> file with the site&#39;s keys are inside it. Any
+other configuration must refuse <code>sites/</code>, <code>static/</code>, <code>vendor/</code>, <code>src/</code> (but for
+the modules&#39; assets), dotfiles and <code>.php</code> files too.</p>
 <h3 id="with-docker">With Docker:<a class="prose__anchor" href="#with-docker" aria-label="Link to this section">#</a></h3>
 <p>The image built from the <code>Dockerfile</code> at the repo root runs <strong>nginx + php-fpm</strong>
 (supervised by supervisord); the vhost, the php-fpm pool and the nginx cache
@@ -197,6 +204,16 @@ shares, while the others serve from it) was repeated work.</p>
 <code>doctor &lt;site&gt; check</code> keeps aggregating and minifying into each site&#39;s own
 <code>static/tmp/&lt;site&gt;/files/</code>, which is also what a single source tree serving
 several hosts needs, as each host&#39;s <code>_modules</code> may add its own includes.</p>
+<p>php-fpm runs as <code>www-data</code>, while a <code>docker exec</code> / <code>kubectl exec</code> runs as root.
+<code>doctor</code> started as root therefore switches to the owner of the site dir
+(<code>www-data</code> once the entrypoint has run) before it does anything, so what it
+writes stays writable by php-fpm. It does that in place: the arguments, <code>-d</code>
+options, output and exit status are the same as before. Set
+<code>QUANTA_DOCTOR_AS_ROOT=1</code> to keep root on purpose, as
+<code>quanta-build-assets</code> does before it fixes ownership itself. Other PHP run as
+root (<code>php -r …</code>, scripts) still writes as root, except that the <code>quanta_db</code>
+extension creates its own files as the owner of the directory they go in (see
+<code>qdb/docs/usage.md</code>).</p>
 <p>This image is meant to be used as a base: an application image <code>FROM</code>s it and
 layers on its site code only. Such an image should <strong>not</strong> set its own
 <code>ENTRYPOINT</code> — doing so replaces all of the above, and also resets the inherited
@@ -205,6 +222,45 @@ layers on its site code only. Such an image should <strong>not</strong> set its 
 under <code>set -e</code>) after its own setup and before it execs the <code>CMD</code>. If its own
 modules add CSS/JS includes, it should also <code>RUN quanta-build-assets</code> after
 copying its site in, so those assets land in the bundle.</p>
+<h3 id="application-logs">Application logs:<a class="prose__anchor" href="#application-logs" aria-label="Link to this section">#</a></h3>
+<p>Application code logs through <code>\Quanta\Common\Logger</code>, which writes one JSON
+object per line. Its levels and method names are the PSR-3 / RFC 5424 ones
+(<code>debug</code>, <code>info</code>, <code>notice</code>, <code>warning</code>, <code>error</code>, <code>critical</code>, <code>alert</code>, <code>emergency</code>):</p>
+<div class="codeblock" data-lang="php"><button class="codeblock__copy" type="button" data-copy>Copy</button><pre><code class="language-php">use Quanta\Common\Logger;
+
+Logger::get()-&gt;info(&#39;User {name} logged in&#39;, array(&#39;name&#39; =&gt; $name));
+Logger::get(&#39;payments&#39;)-&gt;error(&#39;Charge failed&#39;, array(&#39;order&#39; =&gt; $id, &#39;exception&#39; =&gt; $e));</code></pre></div>
+<div class="codeblock" data-lang="json"><button class="codeblock__copy" type="button" data-copy>Copy</button><pre><code class="language-json">{&quot;time&quot;:&quot;2026-01-01T12:00:00.123456+00:00&quot;,&quot;level&quot;:&quot;error&quot;,&quot;channel&quot;:&quot;payments&quot;,&quot;message&quot;:&quot;Charge failed&quot;,&quot;context&quot;:{&quot;order&quot;:42,&quot;exception&quot;:{&quot;class&quot;:&quot;RuntimeException&quot;,&quot;message&quot;:&quot;…&quot;,&quot;code&quot;:0,&quot;file&quot;:&quot;…:12&quot;,&quot;trace&quot;:&quot;…&quot;}},&quot;request_id&quot;:&quot;9f86d081884c7d65&quot;,&quot;host&quot;:&quot;example.com&quot;,&quot;method&quot;:&quot;POST&quot;,&quot;uri&quot;:&quot;/checkout/&quot;}</code></pre></div>
+<p>PHP&#39;s own warnings, notices, deprecations and fatal errors (uncaught exceptions
+included) go through the same logger, on the <code>php</code> channel, and PHP&#39;s plain-text
+error log is switched off. <code>display_errors</code>, <code>error_reporting</code>, the <code>@</code> operator
+and the 500 status on a fatal error work exactly as before.</p>
+<p><code>{key}</code> placeholders in the message are filled from the context. The argument to
+<code>get()</code> is the channel, naming the subsystem that logs (default <code>app</code>).
+<code>request_id</code> is taken from an upstream <code>X-Request-Id</code> header when there is one,
+so records from one request can be grouped. Configuration comes from the environment:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>QUANTA_LOG_LEVEL</code></td>
+<td><code>info</code></td>
+<td>lowest level written</td>
+</tr>
+<tr>
+<td><code>QUANTA_LOG_OUTPUT</code></td>
+<td><code>stderr</code></td>
+<td><code>stderr</code>, <code>stdout</code>, <code>error_log</code> (PHP&#39;s <code>error_log()</code>), or an absolute file path</td>
+</tr>
+</tbody></table>
+</div>
+<p>In the Docker image, stderr ends up in the container log alongside nginx&#39;s JSON
+access log.</p>
 <h3 id="for-windows-xamp-users">For Windows / XAMP users:<a class="prose__anchor" href="#for-windows-xamp-users" aria-label="Link to this section">#</a></h3>
 <p>As Quanta only runs on UNIX, in order to run Quanta on Windows, you will have to install a VM (VMware, VirtualBox, etc.) with your distribution of choice. </p>
 <h2 id="installation">Installation<a class="prose__anchor" href="#installation" aria-label="Link to this section">#</a></h2>
@@ -285,7 +341,9 @@ Quanta&#39;s contributors and enthusiasts are always happy to help.</p>
         <li class="docs__toc-item docs__toc-item--h2"><a href="#pre-requisites">Pre-Requisites</a></li>
         <li class="docs__toc-item docs__toc-item--h3"><a href="#general-requisites">General Requisites:</a></li>
         <li class="docs__toc-item docs__toc-item--h3"><a href="#for-apache-users">For Apache users:</a></li>
+        <li class="docs__toc-item docs__toc-item--h3"><a href="#for-nginx-users">For Nginx users:</a></li>
         <li class="docs__toc-item docs__toc-item--h3"><a href="#with-docker">With Docker:</a></li>
+        <li class="docs__toc-item docs__toc-item--h3"><a href="#application-logs">Application logs:</a></li>
         <li class="docs__toc-item docs__toc-item--h3"><a href="#for-windows-xamp-users">For Windows / XAMP users:</a></li>
         <li class="docs__toc-item docs__toc-item--h2"><a href="#installation">Installation</a></li>
         <li class="docs__toc-item docs__toc-item--h2"><a href="#customization">Customization</a></li>

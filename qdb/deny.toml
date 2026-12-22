@@ -1,0 +1,8 @@
+# What `cargo deny check advisories` looks at: the crates that are compiled for
+# the image, and not those other systems would need.
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[advisories]
+yanked = "warn"
+unmaintained = "workspace"

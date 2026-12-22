@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,16 +55,32 @@ pub fn stat_doc(node_path: &Path, lang: &str) -> Option<FileStat> {
     md.is_file().then(|| to_filestat(&md))
 }
 
+/// Nothing a site keeps in one document comes near this. The daemon holds what
+/// it reads in memory, and a php-fpm worker does so outside PHP's memory limit.
+const MAX_DOC: u64 = 256 << 20;
+
 pub fn read_doc(node_path: &Path, lang: &str) -> Result<Option<(String, FileStat)>, DbError> {
     let p = node_path.join(doc_file(lang));
-    let mut f = match fs::File::open(&p) {
+    // Not waiting for whoever would write to a FIFO, and, in a root process, with
+    // the rights of the directory's owner: the document may be a link.
+    let opened = {
+        let _owner = crate::own::of(node_path);
+        fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p)
+    };
+    let f = match opened {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
     let md = f.metadata()?;
+    if !md.is_file() {
+        return Err(DbError::Io(format!("{} is not a file", p.display())));
+    }
     let mut s = String::new();
-    f.read_to_string(&mut s)?;
+    f.take(MAX_DOC + 1).read_to_string(&mut s)?;
+    if s.len() as u64 > MAX_DOC {
+        return Err(DbError::Io(format!("{} is too large", p.display())));
+    }
     Ok(Some((s, to_filestat(&md))))
 }
 

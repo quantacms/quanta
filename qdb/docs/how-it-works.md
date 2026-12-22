@@ -202,11 +202,11 @@ at all — one load, one compare, no cache miss on the record itself.
  32  name_len      u16
  34  path_len      u16
  36  father_len    u16    0 = root-level node
- 38  child_count   u16
- 40  inlink_count  u16
- 42  _pad          u16
- ------------------------ REC_FIXED = 44
- 44  name bytes | rel_path bytes | father bytes
+ 38  _pad          u16
+ 40  child_count   u32
+ 44  inlink_count  u32
+ ------------------------ REC_FIXED = 48
+ 48  name bytes | rel_path bytes | father bytes
      children:  child_count x u16   [bit15 = is_link | bits0-14 = len]
                 then all the child name bytes
      inlinks:   inlink_count x u16 len
