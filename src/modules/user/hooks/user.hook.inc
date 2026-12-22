@@ -78,27 +78,35 @@ function user_doctor_setup(Environment $env, array $vars) {
   $adminuser = UserFactory::load($env, 'administrator');
   if (!($adminuser->exists)) {
     $doctor->talk('Not found! Attempting to create Admin User...');
-    $password = 'pass';
-    $password_repeat = 'pass_repeat';
-    // Get admin password from command line...
-    if (!empty($doctor->getData('admin-pass'))) {
-      $password = $doctor->getData('admin-pass');
-      $password_repeat = $doctor->getData('admin-pass');
+    $min_length = User::USER_PASSWORD_MIN_LENGTH;
+    // Get admin password from the command line, or from the environment, where
+    // other users of the machine don't see it...
+    $password = (string) ($doctor->getData('admin-pass') ?: getenv('QUANTA_ADMIN_PASS'));
+    if ($password !== '') {
+      if (strlen($password) < $min_length) {
+        $doctor->ko(t('The password for the administrator user should be at least !length characters long.', array('!length' => $min_length)));
+        exit(1);
+      }
       $doctor->ok('Pre-selecting admin password');
     }
     // ...or from user input.
-    while ($password != $password_repeat) {
+    while ($password === '') {
       $password = $doctor->ask('Please enter a password for the administrator user', TRUE);
-      $password_repeat = $doctor->ask('Please repeat your password', TRUE);
-      if ($password != $password_repeat) {
+      if (strlen($password) < $min_length) {
+        $doctor->ko(t('It should be at least !length characters long. Please try again!', array('!length' => $min_length)));
+        $password = '';
+      }
+      elseif ($password !== $doctor->ask('Please repeat your password', TRUE)) {
         $doctor->ko('The two passwords are not matching. Please try again!');
+        $password = '';
       }
     }
     UserFactory::buildUser($env, 'administrator', array(
       'title' => 'Administrator',
       'password' => $password,
       'roles' => array('admin'),
-      'email' => 'admin@changeme.com',
+      // A login too, so not an address at someone else's domain.
+      'email' => (string) $doctor->getData('admin-email'),
       'first_name' => 'John',
       'last_name' => 'Doe',
       'language' => \Quanta\Common\Localization::LANGUAGE_NEUTRAL,
