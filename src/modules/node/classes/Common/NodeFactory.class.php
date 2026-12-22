@@ -581,7 +581,8 @@
               $node->setStatus($form_data['edit-status']);
             }
 
-            if (isset($form_data['password'])) {
+            // A password field left empty keeps the password.
+            if (isset($form_data['password']) && $form_data['password'] !== '') {
               //check if repeated password no equal the real password
               if (isset($form_data['password_rp']) && $form_data['password'] != $form_data['password_rp']) {
                 new Message($env,
@@ -589,7 +590,15 @@
                   Message::MESSAGE_WARNING
                 );
                 $response->errors = Message::burnMessages();
-              } else {
+              }
+              elseif (strlen($form_data['password']) < User::USER_PASSWORD_MIN_LENGTH) {
+                new Message($env,
+                  t('Password should be at least %length characters long.', array('%length' => User::USER_PASSWORD_MIN_LENGTH)),
+                  Message::MESSAGE_WARNING
+                );
+                $response->errors = Message::burnMessages();
+              }
+              else {
                 $pass = UserFactory::passwordEncrypt($form_data['password']);
                 $node->json->password = $pass;
               }

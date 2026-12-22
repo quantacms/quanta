@@ -39,11 +39,10 @@ var refreshPasswordFields = function() {
 var refreshAutocomplete = function() {
 
   $("input.autocomplete").each(function() {
-    var node = $(this).data('node');
-    var listFilter = $(this).data('list-filter');
+    var source = $(this).attr('data-autocomplete-source') || '';
     var options = {
       url: function(phrase) {
-        var autocomplete_path = "/autocomplete?search_string=" + phrase + "&search_node=" + node + "&list_filter=" + listFilter;
+        var autocomplete_path = "/autocomplete?search_string=" + encodeURIComponent(phrase) + "&source=" + encodeURIComponent(source);
         return autocomplete_path;
       },
       getValue: "name",

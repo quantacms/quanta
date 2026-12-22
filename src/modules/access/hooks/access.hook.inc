@@ -245,6 +245,12 @@ function _access_filter($env, $criteria, $node, $user = NULL, $custom_value = nu
         $filter_check = array($env->getData($custom_value));
         break;
 
+      // A filter's result is visible to whoever sees the page, so it must not
+      // tell whether a guessed password hash is right.
+      case 'password':
+        $filter_check = array();
+        break;
+
       default:
         if (!empty($filter_type)) {
           $attr_json = $node->getAttributeJSON($filter_type);

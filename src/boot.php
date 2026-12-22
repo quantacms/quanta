@@ -29,6 +29,9 @@
   // Start the user session.
   $env->startSession();
 
+  // Refuse changes requested by another site, before anything acts on them.
+  $env->checkOrigin();
+
   // Check if the current request is a file rendering request.
   \Quanta\Common\FileFactory::checkFile($env);
 
