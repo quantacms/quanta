@@ -35,11 +35,11 @@
 #![allow(dead_code)]
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -65,6 +65,65 @@ const MAX_INFLIGHT: usize = 16;
 /// Both directions, as the exporter sets: a slow client must not wedge a
 /// worker for longer than its own patience.
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The whole request line and header section, however it trickles in. The
+/// timeout of a socket starts again with every byte, so on its own it lets a
+/// client that sends one now and then hold a connection for good, and this part
+/// is read before anything has been authenticated.
+pub const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A whole response that is not a stream, for the same reason.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A socket whose reads and writes can be held to one moment in time.
+///
+/// With no limit set, or once it is lifted, each read and write has
+/// `IO_TIMEOUT` to itself: an upload or an export takes as long as it takes.
+pub struct Timed<'a> {
+    stream: &'a TcpStream,
+    until: Option<Instant>,
+}
+
+impl<'a> Timed<'a> {
+    pub fn within(stream: &'a TcpStream, limit: Duration) -> Timed<'a> {
+        Timed { stream, until: Some(Instant::now() + limit) }
+    }
+
+    pub fn unlimited(stream: &'a TcpStream) -> Timed<'a> {
+        Timed { stream, until: None }
+    }
+
+    pub fn lift(&mut self) {
+        self.until = None;
+    }
+
+    fn patience(&self) -> std::io::Result<Duration> {
+        let Some(until) = self.until else { return Ok(IO_TIMEOUT) };
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        Ok(left.min(IO_TIMEOUT))
+    }
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.stream.set_read_timeout(Some(self.patience()?))?;
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Timed<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.stream.set_write_timeout(Some(self.patience()?))?;
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream.flush()
+    }
+}
 
 /// Documents larger than this are described but not rendered. The browser
 /// would not usefully display them either, and building the response means
@@ -1563,7 +1622,6 @@ pub fn serve(cfg: Config, stats: StatsFn) -> Result<(), String> {
                 continue;
             }
         };
-        let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
         let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
         if inflight.load(Ordering::Relaxed) >= MAX_INFLIGHT {
@@ -1577,13 +1635,19 @@ pub fn serve(cfg: Config, stats: StatsFn) -> Result<(), String> {
         let spawned = std::thread::Builder::new()
             .name("qdb-dash".into())
             .spawn(move || {
-                let mut reader = BufReader::new(&stream);
+                let mut reader = BufReader::new(Timed::within(&stream, HEAD_TIMEOUT));
                 if let Some(head) = read_head(&mut reader) {
                     let head_only = head.method == "HEAD";
+                    reader.get_mut().lift();
                     let resp = dispatch_request(&cfg, stats, &head, &mut reader);
+                    let out = if resp.stream.is_some() {
+                        Timed::unlimited(&stream)
+                    } else {
+                        Timed::within(&stream, RESPONSE_TIMEOUT)
+                    };
                     // Buffered because an export is written as tar headers
                     // and gzip blocks, and each would otherwise be a syscall.
-                    let mut w = std::io::BufWriter::with_capacity(64 << 10, &stream);
+                    let mut w = std::io::BufWriter::with_capacity(64 << 10, out);
                     let _ = resp.write_to(&mut w, head_only);
                 }
                 inflight2.fetch_sub(1, Ordering::Relaxed);
@@ -2780,5 +2844,22 @@ mod tests {
 
         let bad = b"POST / HTTP/1.1\r\nContent-Length: lots\r\n\r\n";
         assert!(read_head(&mut BufReader::new(&bad[..])).is_none());
+    }
+
+    #[test]
+    fn a_trickled_head_ends_at_the_limit() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let s = l.accept().unwrap().0;
+        std::thread::spawn(move || {
+            let _ = c.write_all(b"GET / HTTP/1.1\r\n");
+            while c.write_all(b"a: b\r\n").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let t = Instant::now();
+        let mut r = BufReader::new(Timed::within(&s, Duration::from_millis(400)));
+        assert!(read_head(&mut r).is_none());
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     }
 }
