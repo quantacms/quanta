@@ -161,7 +161,10 @@ class Message {
     $output = $for_shadow ? [] : '';
     if (isset($_SESSION['messages'])) {
       foreach ($_SESSION['messages'] as $k => $mess) {
-        $message = unserialize($mess);
+        $message = Api::unserialize_as($mess, Message::class);
+        if (!$message) {
+          continue;
+        }
         if ($message->type == $type) {
           if($for_shadow){
             $output[$message->key] = $message->body;

@@ -34,6 +34,17 @@ class Job extends Node {
   private $claim_path = NULL;
 
   /**
+   * A job is not read back from stored data: the claim it would seem to hold
+   * names a lock file that is deleted with the object.
+   *
+   * @param array $data
+   *   The stored properties.
+   */
+  public function __unserialize(array $data) {
+    throw new \LogicException('A job cannot be unserialized.');
+  }
+
+  /**
    * Safely move a job folder, preventing race-condition nesting and duplicate folder conflicts.
    *
    * Two concurrent workers (e.g. run_jobs cron + sync-gyg-availability cron)

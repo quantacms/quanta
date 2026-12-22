@@ -22,7 +22,7 @@
   $env->load();
   // If classes are not mapped yet (i.e. in a fresh install), we need to manually include Environment, so it can
   // produce the class map using its API functions.
-  if (!file_exists(CLASS_MAP_FILE)) {
+  if (!is_file(CLASS_MAP_FILE)) {
     $env->mapClasses();
   }
 
