@@ -13,11 +13,6 @@ class FileFactory {
    * Check if the current request is for a file.
    */
   public static function checkFile(Environment $env) {
-    // Support for letsencript https certificates.
-    if (!empty($env->request_path) && $env->request_path == 'acme-challenge') {
-      readfile('/' . trim($env->dir['docroot'] . implode('/', $env->request), '/'));
-      die();
-    }
     // TODO: redo the whole shit.
     if (strpos($env->request[count($env->request) - 1], '.') > 0) {
       $filename = $env->request[count($env->request) - 1];
