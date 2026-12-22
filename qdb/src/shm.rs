@@ -32,10 +32,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const MAGIC: u64 = 0x0031_5441_4442_4451;
 /// Bumped to 2 when the per-language pre-decoded image was added, and to 3 when
 /// image strings moved out of the per-document image into a segment-wide table
-/// (`image.rs`). A reader built against a different layout rejects the segment
+/// (`image.rs`), and to 4 when children and links came to be counted in a u32. A
+/// reader built against a different layout rejects the segment
 /// in `SegmentReader::open` and degrades to fallback mode, so a daemon/extension
 /// version skew is safe — rollout is a restart, never a migration.
-pub const LAYOUT_VERSION: u32 = 3;
+pub const LAYOUT_VERSION: u32 = 4;
 /// Fixed header block; slot directory starts right after it.
 pub const HEADER_SIZE: u64 = 4096;
 
@@ -64,7 +65,7 @@ pub const LANG_HAS_IMAGE: u16 = 2;
 pub const LANG_HAS_RAW: u16 = 4;
 
 /// Fixed-size record header preceding the variable section (see `encode_record`).
-pub const REC_FIXED: usize = 44;
+pub const REC_FIXED: usize = 48;
 /// Fixed part of one language-table entry (lang/doc bytes follow all entries).
 pub const LANG_FIXED: usize = 32;
 
@@ -217,10 +218,10 @@ fn put_i64(buf: &mut Vec<u8>, v: i64) {
 ///   32 name_len      u16
 ///   34 path_len      u16
 ///   36 father_len    u16   0 = root-level node
-///   38 child_count   u16
-///   40 inlink_count  u16
-///   42 _pad          u16
-///   44 name | rel_path | father
+///   38 _pad          u16
+///   40 child_count   u32   a directory can hold more than a u16 counts
+///   44 inlink_count  u32
+///   48 name | rel_path | father
 ///      children: child_count x (u16 [bit15=is_link | len]) then name bytes
 ///      inlinks:  inlink_count x (u16 len) then name bytes
 ///      langs:    lang_count x {u16 lang_len, u16 flags, u32 doc_len,
@@ -246,9 +247,9 @@ pub fn encode_record(r: &RecordInput, tombstone: bool) -> Vec<u8> {
     put_u16(&mut buf, r.name.len() as u16);
     put_u16(&mut buf, r.rel_path.len() as u16);
     put_u16(&mut buf, father.len() as u16);
-    put_u16(&mut buf, r.children.len() as u16);
-    put_u16(&mut buf, r.inlinks.len() as u16);
     put_u16(&mut buf, 0);
+    put_u32(&mut buf, r.children.len() as u32);
+    put_u32(&mut buf, r.inlinks.len() as u32);
     debug_assert_eq!(buf.len(), REC_FIXED);
 
     buf.extend_from_slice(r.name.as_bytes());
@@ -435,8 +436,8 @@ impl<'a> RecordView<'a> {
             name_len: rd_u16(bytes, 32) as usize,
             path_len: rd_u16(bytes, 34) as usize,
             father_len: rd_u16(bytes, 36) as usize,
-            child_count: rd_u16(bytes, 38) as usize,
-            inlink_count: rd_u16(bytes, 40) as usize,
+            child_count: rd_u32(bytes, 40) as usize,
+            inlink_count: rd_u32(bytes, 44) as usize,
             lang_count: rd_u16(bytes, 6) as usize,
         };
         // Walk the geometry; every section must fit inside `bytes`.
@@ -1310,6 +1311,27 @@ mod tests {
         // An unstattable path must not invent a failure: fall through to the
         // old behaviour rather than refusing to build a segment that may fit.
         assert!(check_space_for(Path::new("/definitely/not/a/real/path"), 1024).is_ok());
+    }
+
+    #[test]
+    fn more_children_and_links_than_a_u16_counts() {
+        let children: Vec<(String, bool)> = (0..70_000).map(|i| (format!("u{i}"), i % 2 == 0)).collect();
+        let inlinks: Vec<String> = (0..70_000).map(|i| format!("l{i}")).collect();
+        let r = RecordInput {
+            name: "_users",
+            rel_path: "_users",
+            father: None,
+            generation: 1,
+            mtime: 0,
+            children: &children,
+            inlinks: &inlinks,
+            langs: &[],
+        };
+        let bytes = encode_record(&r, false);
+        let v = RecordView::parse(&bytes).expect("a valid record");
+        assert_eq!(v.children().len(), 70_000);
+        assert_eq!(v.children()[69_999].0, "u69999");
+        assert_eq!(v.inlinks().len(), 70_000);
     }
 
     #[test]

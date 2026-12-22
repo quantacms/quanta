@@ -42,6 +42,7 @@
 //!
 //! PHP-free, like `php_abi`: `qdbd` links this without linking PHP.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -431,6 +432,8 @@ pub struct Image<'a> {
     pub bytes: &'a [u8],
     pub seg: &'a [u8],
     pub root: u32,
+    /// Nodes left to decode, see `node`.
+    budget: Cell<usize>,
 }
 
 /// One decoded value node.
@@ -484,7 +487,8 @@ impl<'a> Image<'a> {
             return None;
         }
         let root = rd_u32(bytes, 12)?;
-        let img = Image { bytes, seg, root };
+        let budget = Cell::new(bytes.len() / NODE_SIZE * 4);
+        let img = Image { bytes, seg, root, budget };
         // Cheap sanity check that the root is addressable; the recursive walk
         // bounds-checks everything else as it goes.
         img.node(root)?;
@@ -492,8 +496,13 @@ impl<'a> Image<'a> {
     }
 
     /// Decode the value node at `off`.
+    ///
+    /// `None` as well once more nodes were decoded than there is room for, a few
+    /// walks of all of them included: elements that share one list, which
+    /// shares the next, would otherwise be a walk without an end.
     #[must_use]
     pub fn node(&self, off: u32) -> Option<Node<'a>> {
+        self.budget.set(self.budget.get().checked_sub(1)?);
         let o = off as usize;
         if o % 8 != 0 || o.checked_add(NODE_SIZE)? > self.bytes.len() {
             return None;
@@ -774,6 +783,30 @@ mod tests {
                 let _ = img.to_value(img.root, 0);
             }
         }
+    }
+
+    #[test]
+    fn a_walk_ends_however_the_lists_share_their_elements() {
+        // Lists of two, both elements the next list: 2^40 values in 41 nodes.
+        let levels = 40usize;
+        let tables = HEADER_SIZE + (levels + 1) * NODE_SIZE;
+        let mut img = vec![0u8; tables + levels * 8];
+        img[0..4].copy_from_slice(&MAGIC.to_le_bytes());
+        img[4..6].copy_from_slice(&VERSION.to_le_bytes());
+        img[6..8].copy_from_slice(&FLAG_ZEND_STRINGS.to_le_bytes());
+        img[12..16].copy_from_slice(&(HEADER_SIZE as u32).to_le_bytes());
+        for l in 0..levels {
+            let node = HEADER_SIZE + l * NODE_SIZE;
+            let table = tables + l * 8;
+            img[node] = TAG_LIST;
+            img[node + 4..node + 8].copy_from_slice(&2u32.to_le_bytes());
+            img[node + 8..node + 16].copy_from_slice(&(table as u64).to_le_bytes());
+            let next = ((node + NODE_SIZE) as u32).to_le_bytes();
+            img[table..table + 4].copy_from_slice(&next);
+            img[table + 4..table + 8].copy_from_slice(&next);
+        }
+        let img = Image::open(&img, &[]).expect("every node is well-formed");
+        assert!(img.to_value(img.root, 0).is_none());
     }
 
     #[test]

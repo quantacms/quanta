@@ -15,6 +15,10 @@ pub struct NodeLock {
 }
 
 pub fn acquire(cfg: &Config, name: &str) -> Result<NodeLock, DbError> {
+    // The name becomes a file name.
+    if name.is_empty() || name.contains(['/', '\0']) {
+        return Err(DbError::BadArgs(format!("invalid node name '{name}'")));
+    }
     let path = cfg.lock_dir.join(format!("{name}.lock"));
     let file = open_lock(&cfg.lock_dir, &path)?;
     let start = Instant::now();

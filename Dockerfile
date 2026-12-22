@@ -98,9 +98,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl build-essential clang libclang-dev pkg-config git \
     && rm -rf /var/lib/apt/lists/*
 
+# The compiler, by version: the same sources then give the same binaries, and a
+# new release is taken by changing this line.
+ARG RUST_VERSION=1.100.1
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-    | sh -s -- -y --profile minimal --default-toolchain stable
+    | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
 
 WORKDIR /qdb
 # Copy only the crate manifest + sources (see .dockerignore: target/ is excluded)
