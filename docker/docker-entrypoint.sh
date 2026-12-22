@@ -24,7 +24,8 @@
 # Environment:
 #   QUANTA_DIR         Quanta source root                (default /var/www/quanta)
 #   QUANTA_SITE        canonical site dir under sites/   (default localhost)
-#   IS_PRODUCTION      true/1 → PHP errors off, else on  (default: on, i.e. dev)
+#   IS_PRODUCTION      false/0 → PHP errors shown in the pages, for development
+#                                                        (default: not shown)
 #   QUANTA_DB_ENABLED  0/off/false/no → unload quanta_db.so and run the legacy
 #                      filesystem access paths           (default 1)
 #   SITE_ALIASES       comma-separated extra hostnames symlinked to the site
@@ -56,20 +57,16 @@ QUANTA_SITE="${QUANTA_SITE:-localhost}"
 QUANTA_ASSETS_DIR="${QUANTA_ASSETS_DIR:-/usr/local/share/quanta/assets}"
 SITE_DIR="$QUANTA_DIR/sites/$QUANTA_SITE"
 
+# Errors hold paths and values of the site: anyone sees them where they are
+# shown, so that has to be asked for. They are in the log either way.
 case "$IS_PRODUCTION" in
-    true|TRUE|1)
-        {
-            echo 'display_errors = Off'
-            echo 'display_startup_errors = Off'
-        } > /usr/local/etc/php/conf.d/zz-display-errors.ini
-        ;;
-    *)
-        {
-            echo 'display_errors = On'
-            echo 'display_startup_errors = On'
-        } > /usr/local/etc/php/conf.d/zz-display-errors.ini
-        ;;
+    false|FALSE|0|no|NO|off|OFF) display_errors=On ;;
+    *)                           display_errors=Off ;;
 esac
+{
+    echo "display_errors = $display_errors"
+    echo "display_startup_errors = $display_errors"
+} > /usr/local/etc/php/conf.d/zz-display-errors.ini
 
 # quanta_db extension kill switch. Set QUANTA_DB_ENABLED=0 to run the app the
 # legacy way: we remove the extension's php.ini so the .so is never loaded, and
@@ -165,6 +162,25 @@ for alias in $ALIASES; do
     fi
 done
 
+# doctor runs the site's modules and reads the class map, and www-data can write
+# both. So it runs as www-data below: as root it would give root to anyone who got
+# to write there. The directories it writes to may just have been created as root
+# on a fresh volume; what is in them is www-data's already, or is made so by the
+# ownership pass at the end.
+chown -h www-data:www-data "$SITE_DIR" "$SITE_DIR/db" "$SITE_DIR/db/_users" \
+    "$SITE_DIR/db/_translations" "$QUANTA_DIR/static" "$QUANTA_DIR/static/tmp" \
+    "$QUANTA_DIR/static/tmp/$QUANTA_SITE" \
+    "$QUANTA_DIR/static/tmp/$QUANTA_SITE/files" \
+    "$QUANTA_DIR/static/tmp/$QUANTA_SITE/thumbs"
+
+# Derived-data dir for locks, trashbin and the metrics arena (the shared-memory
+# data segment itself lives on tmpfs, /dev/shm). Pre-create + chown so both qdbd
+# and the php-fpm workers (all www-data) can write. It must exist before qdbd
+# starts, which it does: supervisord only comes up when this script execs below.
+# No index to build here — qdbd loads the whole tree into shared memory on start.
+mkdir -p /tmp/quanta_db
+chown -R www-data:www-data /tmp/quanta_db 2>/dev/null || true
+
 # Replace the class map with the map of this image's code. Not by deleting it:
 # static/ is shared with the containers still running the previous release, a
 # request of theirs would rebuild a missing map from THEIR code first, and this
@@ -172,12 +188,7 @@ done
 # doctor swaps the new map in whole, so the old containers never find it missing
 # and read the new one until they stop. If doctor fails, the map is deleted and
 # the first request builds it, as before.
-#
-# Every doctor run here keeps root (QUANTA_DOCTOR_AS_ROOT=1). Started as root,
-# doctor otherwise becomes the site dir's owner, but this script runs it before
-# its ownership pass, on dirs it has only just created as root (static/tmp/<site>
-# on a fresh volume), and fixes what doctor leaves behind at the end.
-(cd "$QUANTA_DIR" && QUANTA_DOCTOR_AS_ROOT=1 php doctor "$QUANTA_SITE" class_map 2>&1) \
+(cd "$QUANTA_DIR" && gosu www-data php doctor "$QUANTA_SITE" class_map 2>&1) \
     || rm -f "$QUANTA_DIR/static/tmp/$QUANTA_SITE/class_map.dat"
 
 # Install the CSS/JS bundles the image built (quanta-build-assets, see the
@@ -197,9 +208,10 @@ if [ -d "$QUANTA_ASSETS_DIR" ]; then
         if cmp -s "$baked" "$live"; then
             continue
         fi
-        cp "$baked" "$live.new.$$"
-        chown www-data:www-data "$live.new.$$"
-        mv -f "$live.new.$$" "$live"
+        # As www-data, whose directory it is: root would follow a link left
+        # there under the name of the new file.
+        gosu www-data cp "$baked" "$live.new.$$"
+        gosu www-data mv -f "$live.new.$$" "$live"
         echo "Installed $asset from the image."
     done
 fi
@@ -228,29 +240,21 @@ case "${QUANTA_BOOT_CLEAR_CACHE:-1}" in
         ;;
     *)
         echo "Running Quanta doctor (clear_cache) for site '$QUANTA_SITE'..."
-        QUANTA_DOCTOR_AS_ROOT=1 php doctor "$QUANTA_SITE" clear_cache 2>&1 || true
+        gosu www-data php doctor "$QUANTA_SITE" clear_cache 2>&1 || true
         ;;
 esac
 
 case "${QUANTA_BOOT_CHECK:-0}" in
     true|TRUE|1|on|yes|ON|YES)
         echo "Running Quanta doctor (check) for site '$QUANTA_SITE'..."
-        QUANTA_DOCTOR_AS_ROOT=1 php doctor "$QUANTA_SITE" check 2>&1 || true
+        gosu www-data php doctor "$QUANTA_SITE" check 2>&1 || true
         ;;
 esac
 
 # Doctor writes this file at the end of every run, and DoctorTimestamp (the ?<ts>
 # cache buster on the site's assets) is its mtime. With both passes above off it
 # would never be created on a fresh volume, so seed it here.
-touch "$QUANTA_DIR/static/tmp/$QUANTA_SITE/doctor_recipe.txt"
-
-# Derived-data dir for locks, trashbin and the metrics arena (the shared-memory
-# data segment itself lives on tmpfs, /dev/shm). Pre-create + chown so both qdbd
-# and the php-fpm workers (all www-data) can write. It must exist before qdbd
-# starts, which it does: supervisord only comes up when this script execs below.
-# No index to build here — qdbd loads the whole tree into shared memory on start.
-mkdir -p /tmp/quanta_db
-chown -R www-data:www-data /tmp/quanta_db 2>/dev/null || true
+gosu www-data touch "$QUANTA_DIR/static/tmp/$QUANTA_SITE/doctor_recipe.txt"
 
 # Application-specific start-up steps. See "Hooks" in the header.
 if [ -d /docker-entrypoint.d ]; then

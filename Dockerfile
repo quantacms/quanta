@@ -405,6 +405,9 @@ RUN set -eux; \
         echo 'quanta_db.trashbin_dir=/var/www/quanta/static/tmp/localhost/trashbin'; \
     } > "$PHP_INI_DIR/conf.d/quanta-db.ini"; \
     { \
+        echo 'expose_php = Off'; \
+    } > "$PHP_INI_DIR/conf.d/expose.ini"; \
+    { \
         echo 'log_errors = On'; \
         echo 'error_log = /dev/stderr'; \
         echo 'error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT'; \
