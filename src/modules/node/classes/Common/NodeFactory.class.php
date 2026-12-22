@@ -654,6 +654,9 @@
             }
             // If the node is validated, proceed with saving it.
             if ($valid) {
+              if ($is_update) {
+                User::keepAccountInMainDocument($env, $node);
+              }
               $node->save();
               // Hook node_add_complete, node_edit_complete, etc.
               $env->hook($action . '_complete', $vars);
