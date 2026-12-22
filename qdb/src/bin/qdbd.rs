@@ -48,7 +48,7 @@ mod own;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::unix::io::AsRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -105,6 +105,10 @@ const MOVED_GRACE: Duration = Duration::from_millis(50);
 /// to raise the interval on a healthy daemon, but never to switch the safety net
 /// off in the one state where it IS the safety net.
 const DEGRADED_RESYNC_MAX: Duration = Duration::from_secs(60);
+
+/// Connections held at once: more than there are php-fpm workers, and few
+/// enough to leave the daemon file descriptors for its own work.
+const MAX_CLIENTS: usize = 512;
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -189,6 +193,8 @@ struct Daemon {
     /// [`Daemon::settle_paired_move`].
     moved_arrivals: HashMap<u32, (Instant, String)>,
     degraded: bool,
+    /// Tried again with every reconcile, but said only once.
+    limit_told: bool,
     verbose: bool,
 }
 
@@ -206,10 +212,13 @@ impl Daemon {
                 self.watches.insert(wd, dir.to_path_buf());
             }
             Err(e) if e.raw_os_error() == Some(libc::ENOSPC) => {
-                eprintln!(
-                    "qdbd: kernel inotify watch limit hit (max_user_watches); \
-                     degrading to periodic resync only. Raise fs.inotify.max_user_watches."
-                );
+                if !self.limit_told {
+                    eprintln!(
+                        "qdbd: kernel inotify watch limit hit (max_user_watches); \
+                         degrading to periodic resync only. Raise fs.inotify.max_user_watches."
+                    );
+                    self.limit_told = true;
+                }
                 self.degraded = true;
                 return;
             }
@@ -787,6 +796,16 @@ impl Daemon {
     /// one walk + stats, and unchanged nodes keep their generations (live
     /// parse caches stay valid).
     fn reconcile(&mut self) {
+        // The limit is the machine's: somebody may have raised it, or left room.
+        if self.degraded {
+            self.degraded = false;
+            let root = self.cfg.root.clone();
+            self.add_watches(&root);
+            if !self.degraded {
+                eprintln!("qdbd: watching the whole tree again");
+                self.limit_told = false;
+            }
+        }
         let (wnodes, wlinks) = model::walk_dedup(&self.cfg, &self.cfg.root);
         let mut changed: HashSet<String> = HashSet::new();
 
@@ -940,6 +959,28 @@ impl Daemon {
 
     // -- UDS request handling ----------------------------------------------------
 
+    /// The directory a request names. It has to be below the data root, as
+    /// written and as it is on disk: what is outside gets watched, read and
+    /// published like the site's own nodes.
+    fn path_below_root(&self, rel: &str) -> Result<PathBuf, String> {
+        let path = self.cfg.root.join(rel);
+        let real = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+        if !shm::stays_below(rel) || real == self.cfg.root || !real.starts_with(&self.cfg.root) {
+            return Err(format!("{} is outside the data root", path.display()));
+        }
+        Ok(path)
+    }
+
+    /// Whether to listen to this user: the one the daemon runs as, root, and for
+    /// a daemon of root's the owner of the data.
+    fn may_connect(&self, uid: libc::uid_t) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let me = unsafe { libc::geteuid() };
+        uid == me
+            || uid == 0
+            || (me == 0 && std::fs::metadata(&self.cfg.root).is_ok_and(|m| m.uid() == uid))
+    }
+
     fn handle_request(&mut self, req: &Value) -> Value {
         let op = req.get("op").and_then(Value::as_str).unwrap_or("");
         let get = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -953,8 +994,13 @@ impl Daemon {
             }),
             "upsert" => {
                 let name = get("name");
-                let path = self.cfg.root.join(get("rel_path"));
-                match self.apply_upsert(&name, &path) {
+                let applied = self.path_below_root(&get("rel_path")).and_then(|path| {
+                    if path.file_name() != Some(name.as_ref()) {
+                        return Err(format!("{} is not the directory of '{name}'", path.display()));
+                    }
+                    self.apply_upsert(&name, &path)
+                });
+                match applied {
                     Ok(generation) => {
                         json!({"ok": true, "generation": generation, "epoch": self.writer.epoch})
                     }
@@ -980,7 +1026,10 @@ impl Daemon {
                 json!({"ok": true, "epoch": self.writer.epoch})
             }
             "move" => {
-                let to = self.cfg.root.join(get("to_rel"));
+                let to = match self.path_below_root(&get("to_rel")) {
+                    Ok(p) => p,
+                    Err(e) => return json!({"ok": false, "error": e}),
+                };
                 // Both ends come from the message, never from the model: the
                 // directory rename also fires inotify MOVED_FROM/MOVED_TO, so
                 // the model may already have been re-pointed at the new
@@ -988,6 +1037,9 @@ impl Daemon {
                 // from it would then name the *new* one — and pruning that
                 // would delete the node this very request just published.
                 let old_rel = get("from_rel");
+                if !old_rel.is_empty() && !shm::stays_below(&old_rel) {
+                    return json!({"ok": false, "error": "from_rel leaves the data root"});
+                }
                 let old_father = store::father_of(&self.cfg, &self.cfg.root.join(&old_rel));
                 // Publish the new location FIRST, then clear the old one. A
                 // plain move keeps every name, so each slot flips straight from
@@ -1165,6 +1217,7 @@ fn main() {
         moved_pending: Vec::new(),
         moved_arrivals: HashMap::new(),
         degraded: false,
+        limit_told: false,
         verbose: args.verbose,
     };
 
@@ -1227,13 +1280,14 @@ fn main() {
     let resync = Duration::from_secs(args.resync_secs);
     let mut last_resync = Instant::now();
     let mut buffer = [0u8; 8192];
-    let mut clients: Vec<UnixStream> = Vec::new();
+    let mut clients: Vec<ipc::Peer> = Vec::new();
 
     while !STOP.load(Ordering::SeqCst) {
         // Wait up to 1s for inotify or socket traffic; the timeout also paces
         // the heartbeat + periodic reconcile. A held MOVED_FROM shortens it to
         // its grace, so a node that really did leave the tree is not kept alive
         // by an otherwise idle loop.
+        let mut arrived: Vec<ipc::Peer> = Vec::new();
         let mut pfds: Vec<libc::pollfd> = Vec::with_capacity(2 + clients.len());
         pfds.push(libc::pollfd { fd: ifd, events: libc::POLLIN, revents: 0 });
         pfds.push(libc::pollfd { fd: lfd, events: libc::POLLIN, revents: 0 });
@@ -1346,10 +1400,12 @@ fn main() {
             // New clients.
             if pfds[1].revents & libc::POLLIN != 0 {
                 while let Ok((stream, _)) = listener.accept() {
-                    let _ = stream.set_nonblocking(false);
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-                    clients.push(stream);
+                    if !ipc::peer_uid(&stream).is_ok_and(|uid| d.may_connect(uid)) {
+                        continue;
+                    }
+                    if let Ok(peer) = ipc::Peer::new(stream) {
+                        arrived.push(peer);
+                    }
                 }
             }
 
@@ -1359,13 +1415,12 @@ fn main() {
                 if pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) == 0 {
                     continue;
                 }
-                let keep = match ipc::read_frame(&mut clients[i]) {
-                    Ok(body) => {
-                        let req: Value =
-                            serde_json::from_slice(&body).unwrap_or(Value::Null);
+                let keep = match clients[i].receive() {
+                    Ok(frames) => frames.iter().all(|body| {
+                        let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
                         let ack = d.handle_request(&req);
-                        ipc::write_frame(&mut clients[i], ack.to_string().as_bytes()).is_ok()
-                    }
+                        clients[i].answer(ack.to_string().as_bytes()).is_ok()
+                    }),
                     Err(_) => false, // EOF or protocol error — drop the client
                 };
                 if !keep {
@@ -1373,6 +1428,15 @@ fn main() {
                 }
             }
             for i in dead.into_iter().rev() {
+                clients.remove(i);
+            }
+        }
+        clients.retain(|c| !c.is_late());
+        clients.append(&mut arrived);
+        // A worker keeps its connection and makes a new one when it finds it
+        // closed, so the one that was quiet the longest loses nothing.
+        while clients.len() > MAX_CLIENTS {
+            if let Some(i) = (0..clients.len()).min_by_key(|&i| clients[i].last_used) {
                 clients.remove(i);
             }
         }
