@@ -14,6 +14,10 @@ class User extends Node {
   // TODO: seems arbitrary. Use a hook instead...
   const USER_PASSWORD_MIN_LENGTH = 8;
   const USER_MIN_NAME_LENGTH = 4;
+  // Wrong passwords accepted for one user from one address, and for how long
+  // (in seconds) each of them counts.
+  const LOGIN_MAX_FAILURES = 10;
+  const LOGIN_FAILURES_PERIOD = 900;
   const USER_ACTION_LOGIN = "user_login";
   const USER_ACTION_EDIT = "user_edit";
   const USER_ACTION_EDIT_OWN = "user_edit_own";
@@ -180,13 +184,27 @@ class User extends Node {
         \Quanta\Common\Message::MESSAGE_TYPE_LOG
       );
     }
-    unset($_SESSION['user']);
+    self::renewSession();
     $this->env->hook('user_logout');
     // TODO: adapt cookies.
     $response = new \stdClass();
     $response->redirect = '/' . $this->env->getRequestedPath();
     $response_json = json_encode($response);
     return $response_json;
+  }
+
+  /**
+   * Give the visitor a new session ID, with no user in it.
+   *
+   * Whoever knew the ID before a login or a logout must not share the session
+   * after it. The old session is left behind without a user, not deleted, so
+   * requests still using it don't replace the new cookie.
+   */
+  public static function renewSession() {
+    unset($_SESSION['user']);
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+      session_regenerate_id(FALSE);
+    }
   }
 
   /**
@@ -207,14 +225,19 @@ class User extends Node {
   public function logIn($password, $success_message = NULL, $force_login = FALSE) {
 
     $vars = array('user' => $this);
-    // If user dir doesn't exist.
+    // The same answer for an unknown user as for a wrong password.
     if (!($this->exists)) {
-      new Message($this->env, $this->getName() . ' is not a valid username. Please try to [LOGIN] again', \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_SCREEN);
+      UserFactory::checkPassword($this, $password);
+      $this->showLoginError();
       new Message($this->env, 'Someone tried to login with wrong username: ' . $this->name, \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_LOG);
     }
 
     else {
-      if (UserFactory::checkPassword($this,$password) || $force_login) {
+      if ($force_login || UserFactory::checkPassword($this, $password)) {
+        // The password is known only now: store it the current way.
+        if (!$force_login && UserFactory::passwordNeedsRehash($this)) {
+          $this->setPassword(UserFactory::passwordEncrypt($password));
+        }
 				if (!empty($success_message)) {
           new Message($this->env,
             $success_message,
@@ -241,6 +264,7 @@ class User extends Node {
         $this->setAttributeJSON('last_login', $last_login);
         $this->setLanguage(\Quanta\Common\Localization::LANGUAGE_NEUTRAL);
         $this->save();
+        self::renewSession();
         $_SESSION['user'] = $this->serializeForSession();
         $this->env->hook('user_login', $vars);
 
@@ -248,12 +272,7 @@ class User extends Node {
       else {
           $this->env->hook('user_wrong_login', $vars);
 
-        // Show an error message for wrong password.
-        new Message($this->env,
-          t('Wrong username or password. Please try again'),
-          \Quanta\Common\Message::MESSAGE_WARNING,
-          \Quanta\Common\Message::MESSAGE_TYPE_SCREEN
-        );
+        $this->showLoginError();
 
         // Create a log entry.
         new Message($this->env,
@@ -269,6 +288,16 @@ class User extends Node {
     $response_json = json_encode($response);
     return $response_json;
 	}
+
+  /**
+   * Tell the visitor that the login failed.
+   */
+  protected function showLoginError() {
+    $message = UserFactory::loginBlocked($this)
+      ? t('Too many wrong attempts. Please try again later')
+      : t('Wrong username or password. Please try again');
+    new Message($this->env, $message, \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_SCREEN);
+  }
 
   /**
    * Checks if the user is the current user.

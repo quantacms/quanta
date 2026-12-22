@@ -140,7 +140,8 @@ function user_action_login(Environment $env, array $vars) {
   
   // We allow also using email for logging in.
   if (\Quanta\Common\Api::valid_email($username)) {
-    $username = UserFactory::getUserFromField($env, 'email', $username);
+    $found = UserFactory::getUserFromField($env, 'email', $username);
+    $username = !empty($found) ? $found : $username;
   }
 
   // Initialize an user object.
