@@ -68,6 +68,14 @@ __Composer__
 
 ### For Apache users:
 The __rewrite__ and __headers__ modules must be enabled.
+`AllowOverride All` must be set for the project's folder, as `.htaccess` holds the
+rules that keep site data and secrets private.
+
+### For Nginx users:
+Start from `quanta-nginx.conf`. The project's folder is the web root, and site
+data, user records and the `.env` file with the site's keys are inside it. Any
+other configuration must refuse `sites/`, `static/`, `vendor/`, `src/` (but for
+the modules' assets), dotfiles and `.php` files too.
 
 ### With Docker:
 The image built from the `Dockerfile` at the repo root runs __nginx + php-fpm__

@@ -4,6 +4,28 @@ DirectoryIndex src/boot.php
 RewriteEngine on
 RewriteBase /
 
+# The project's folder is the web root, so what must stay private is refused here.
+# Site data and secrets are among it: a server that
+# does not use these rules has to refuse the same paths.
+
+# Dotfiles and folders, such as .env and .git.
+RewriteRule (^|/)\.(?!well-known/) - [F]
+
+# PHP files, but for the front controller. A path after the name is refused too:
+# PHP would run the file.
+RewriteCond %{REQUEST_URI} !^/src/boot\.php$
+RewriteRule \.php(/|$) - [F,NC]
+
+# Backups, dumps, logs and keys.
+RewriteRule (\.(md|markdown|ya?ml|toml|neon|ini|dist|sample|sh|bash|zsh|log|sql|sqlite3?|bak|orig|save|old|swp|swo|rej|patch|diff|pem|key|crt|csr|p12|pfx)|~)$ - [F,NC]
+
+# Folders that are no address. The rules below lead into some of them, so only
+# the address as it was requested is checked.
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteRule ^(sites|static|vendor|node_modules|qdb|tests|profiles)(/|$) - [F,NC]
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteRule ^src/(?!boot\.php$|modules/[^/]+/assets/) - [F,NC]
+
 RewriteRule ^favicon\.ico$ /assets/img/favicon.ico [L,R=301]
 RewriteRule ^favicon\.png$ /assets/img/favicon.png [L,R=301]
 
@@ -24,15 +46,23 @@ RewriteRule ^(tmp)/(.*) static/tmp/%{HTTP_HOST}/files/$2 [NC]
 RewriteRule ^(thumbs)/(.*) static/tmp/%{HTTP_HOST}/thumbs/$2 [NC]
 RewriteRule ^(modules)/(.*) src/modules/$2
 
+# Sources and records that exist as files. The same names in a node are its
+# attachments, and are served by the application.
 RewriteCond %{REQUEST_FILENAME} -f
-RewriteCond %{REQUEST_URI} !boot\.(php)
-RewriteCond %{REQUEST_URI} .*\.(php|inc|json|conf|lock|gitignore|doctor|htaccess)
-RewriteRule ^(.*)$ '/403' [R=301,L]
+RewriteRule (^doctor|\.(inc|json|conf|lock|zip|tar|gz|tgz|bz2|xz|7z|rar))$ - [F,NC]
 
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^([0-9a-zA-Z-]+) src/boot.php [L,QSA]
 
 
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  # Files uploaded to a form and not saved yet are under /tmp/. One that a
+  # browser would show as a page must not run script on the site.
+  <FilesMatch "(?i)\.(svgz?|x?html?|xml|xsl)$">
+    Header always set Content-Security-Policy "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox" "expr=%{REQUEST_FILENAME} =~ m#/static/tmp/[^/]+/files/#"
+  </FilesMatch>
+</IfModule>
 
 # Serve resources with far-future expires headers.
 #
