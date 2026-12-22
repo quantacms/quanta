@@ -35,13 +35,8 @@ class FileFactory {
       $file = self::nodeFilePath($env, $dir, urldecode($filename));
       if ($file !== NULL) {
         // This runs before any page access check, so it makes its own: a
-        // node's files are as private as the node. Loading a node reads it in
-        // the current language, and the language directories are only
-        // registered by localization_boot(), which has not run yet.
-        $env->sysdir('languages', Localization::$dir_languages);
-        $env->sysdir('translations', Localization::$dir_translations);
-        $node = NodeFactory::load($env, $dir);
-        if (!NodeAccess::check($env, Node::NODE_ACTION_VIEW, array('node' => $node))) {
+        // node's files are as private as the node.
+        if (self::viewableNode($env, $dir) === NULL) {
           http_response_code(403);
           exit('403 - Forbidden.');
         }
@@ -174,24 +169,60 @@ class FileFactory {
   }
 
   /**
-   * Check if the current request is for download pdf.
+   * Load a node the current user may view.
+   *
+   * Callable from boot.php before the boot hook, as the file routes are:
+   * loading a node reads it in the current language, and the language
+   * directories are otherwise only registered by localization_boot().
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param string $node_name
+   *   The node's name.
+   *
+   * @return Node|null
+   *   The node, or NULL if the current user may not view it.
    */
-  public static function downloadPdf(Environment $env){
-    if (!empty($env->request_path) && $env->request_path == 'download-pdf') {
-      // Extract query parameters
-      $file_path = $env->query_params['file-name'];
-      $target = $env->query_params['target'];
-      // Load the target node
-      $node = \Quanta\Common\NodeFactory::load($env, $target);
-      if($node->exists){
-        // Create a file object and download the file
-        $file = new  \Quanta\Common\FileObject($env,$file_path,$node);
-        if($file->exists){
-          $file->download();
-        }
-      }
-      
-    } 
+  protected static function viewableNode(Environment $env, $node_name) {
+    $env->sysdir('languages', Localization::$dir_languages);
+    $env->sysdir('translations', Localization::$dir_translations);
+    $node = NodeFactory::load($env, $node_name);
+    if (!$node->exists || !NodeAccess::check($env, Node::NODE_ACTION_VIEW, array('node' => $node))) {
+      return NULL;
+    }
+    return $node;
+  }
+
+  /**
+   * Check if the current request is for download pdf.
+   *
+   * /download-pdf/?file-name=<file>&target=<node> sends a PDF attached to a
+   * node as a download. Like a file URL, it is answered only for a PDF
+   * directly in that node's own directory, and only to a user who may view
+   * the node. Anything else goes on to the normal page handling, as a
+   * missing file always has.
+   */
+  public static function downloadPdf(Environment $env) {
+    if (empty($env->request_path) || $env->request_path != 'download-pdf') {
+      return;
+    }
+    $file_name = isset($env->query_params['file-name']) ? $env->query_params['file-name'] : NULL;
+    $target = isset($env->query_params['target']) ? $env->query_params['target'] : NULL;
+    if (!is_string($file_name) || !is_string($target) || $target === '') {
+      return;
+    }
+    // Only a PDF, as the route says, and only one a file URL could serve.
+    $is_pdf = strtolower(pathinfo($file_name, PATHINFO_EXTENSION)) === 'pdf';
+    if (!$is_pdf || self::nodeFilePath($env, $target, $file_name) === NULL) {
+      return;
+    }
+    $node = self::viewableNode($env, $target);
+    if ($node === NULL) {
+      http_response_code(403);
+      exit('403 - Forbidden.');
+    }
+    $file = new FileObject($env, $file_name, $node);
+    $file->download();
   }
 
 
