@@ -13,6 +13,7 @@ class BodyClasses extends Qtag {
   public function render() {
     $page = $this->env->getData('page');
     $body_classes = $page->getData('body_classes');
-    return implode(' ', $body_classes);
+    // A module may build a class name from the request.
+    return implode(' ', \Quanta\Common\Api::request_text($body_classes));
   }
 }

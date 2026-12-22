@@ -44,11 +44,7 @@ class GoogleClient{
      * Create google auth url
      */
     public function createAuthUrl($env){
-        $redirect= $env->request_uri . '?';
-        foreach ($env->query_params as $k => $v) {
-          $redirect .= $k . '=' . $v . '&';
-        }
-        $_SESSION['redirect_afte_auth'] = $redirect;
+        $_SESSION['redirect_afte_auth'] = Api::local_path($env->request_uri) . '?' . http_build_query($env->query_params);
         $authUrl = $this->client->createAuthUrl();
         \Quanta\Common\Api::redirect(filter_var($authUrl, FILTER_SANITIZE_URL));
     }

@@ -35,7 +35,7 @@ class Attribute extends Qtag {
 
       // Node's title.
       case 'title':
-        $string = Api::filter_xss($node->getTitle());
+        $string = Api::string_normalize(Api::filter_xss($node->getTitle()));
         break;
 
       // Node's full rendered content.
@@ -50,7 +50,7 @@ class Attribute extends Qtag {
 
       // Node's teaser.
       case 'teaser':
-        $string = Api::filter_xss($node->getTeaser());
+        $string = Api::string_normalize(Api::filter_xss($node->getTeaser()), TRUE);
         break;
 
       // Node's father node.

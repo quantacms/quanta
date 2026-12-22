@@ -51,7 +51,8 @@ class HtmlTag extends Qtag {
         $param_value = htmlspecialchars($param_value);
       }
       if (!empty($param_name)) {
-        $html .= $param_name . '="' . $param_value . '"';
+        // A quote in a value would end it, and start another attribute.
+        $html .= $param_name . '="' . str_replace('"', '&quot;', (string) $param_value) . '"';
       }
       else {
         $html .= $param_value;

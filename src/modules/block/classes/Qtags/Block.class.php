@@ -23,7 +23,7 @@ class Block extends Qtag {
       $body = NodeFactory::render($this->env, $this->getTarget());
     }
     else {
-      $body = isset($this->attributes['with-title']) ? ('<h2 class="block-title">' . Api::filter_xss($node->getTitle()) . '</h2>' . $node->getBody()) : $node->getBody();
+      $body = isset($this->attributes['with-title']) ? ('<h2 class="block-title">' . Api::string_normalize(Api::filter_xss($node->getTitle())) . '</h2>' . $node->getBody()) : $node->getBody();
     }
 
     // Wrap in the inline editor.
