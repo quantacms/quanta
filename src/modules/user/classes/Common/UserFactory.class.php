@@ -253,7 +253,11 @@ class UserFactory {
       }
     }
     else {
-      $user = unserialize($_SESSION['user']);
+      $user = Api::unserialize_as($_SESSION['user'], User::class);
+      if (!$user) {
+        unset($_SESSION['user']);
+        $user = new User($env, User::USER_ANONYMOUS);
+      }
       // Sometimes there is a request to reload the user object.
       if ($reload) {
         $user = new User($env, $user->name);

@@ -585,4 +585,33 @@ class Api {
     $path = str_replace('-', '_', $path);
     return $path;
   }
+
+  /**
+   * Read back an object stored with serialize().
+   *
+   * Only objects of the expected class are created, with plain data in them:
+   * creating any other runs code of that class.
+   *
+   * @param mixed $data
+   *   The stored object.
+   * @param string $class
+   *   The class it must have, or extend.
+   *
+   * @return object|null
+   *   The object, or NULL if the data is not one of that class.
+   */
+  public static function unserialize_as($data, $class) {
+    if (!is_string($data)) {
+      return NULL;
+    }
+    preg_match_all('/[OCE]:[0-9]+:"([^":]+)/', $data, $names);
+    $allowed = array('stdClass');
+    foreach (array_unique($names[1]) as $name) {
+      if (is_a($name, $class, TRUE)) {
+        $allowed[] = $name;
+      }
+    }
+    $object = @unserialize($data, array('allowed_classes' => $allowed));
+    return ($object instanceof $class) ? $object : NULL;
+  }
 }
