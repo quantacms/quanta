@@ -548,7 +548,9 @@ pub fn index_coherent() -> bool {
     let raw = match arena() {
         Some(m) => {
             m.watch_coherent.load(REL) == 1
-                && now_unix().saturating_sub(m.watch_heartbeat_unix.load(REL)) <= COHERENCE_MAX_STALE
+                // Either way: a heartbeat from the future would count as fresh
+                // for as long as it takes to get there.
+                && now_unix().abs_diff(m.watch_heartbeat_unix.load(REL)) <= COHERENCE_MAX_STALE
         }
         None => false,
     };
