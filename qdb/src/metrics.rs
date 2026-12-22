@@ -12,10 +12,9 @@
 //! global handle is `None` and every `record_*` call becomes a no-op.
 #![allow(dead_code)]
 
-use std::ffi::CString;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -289,34 +288,28 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
-/// Closes a fd on drop; the mmap stays valid after the fd is gone.
-struct FdGuard(libc::c_int);
-impl Drop for FdGuard {
-    fn drop(&mut self) {
-        unsafe { libc::close(self.0) };
-    }
-}
-
 /// Map the arena file. `create` opens/extends it (writer side); otherwise it must
 /// already exist (reader side). Returns a pointer valid for the process lifetime.
 ///
 /// # Safety
 /// The returned pointer aliases a shared mapping; only atomic access is sound.
 pub unsafe fn map_file(path: &Path, create: bool, writable: bool) -> io::Result<*mut Metrics> {
-    let cpath = CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
-    let mut oflag = if writable { libc::O_RDWR } else { libc::O_RDONLY };
-    if create {
-        oflag |= libc::O_CREAT;
+    let file = crate::own::open(
+        path,
+        std::fs::OpenOptions::new().read(true).write(writable).create(create).mode(0o644),
+    )?;
+    let fd = file.as_raw_fd();
+    // Only ever extended: a longer file is not an arena, and cutting it off is
+    // not for us to do. Any shorter one is a new arena, or one being made.
+    let len = file.metadata()?.len();
+    if len > SIZE as u64 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a metrics arena"));
     }
-    let fd = libc::open(cpath.as_ptr(), oflag, 0o644);
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let guard = FdGuard(fd);
-
-    if create && libc::ftruncate(fd, SIZE as libc::off_t) != 0 {
-        return Err(io::Error::last_os_error());
+    if len < SIZE as u64 {
+        if !create {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "the arena is being made"));
+        }
+        file.set_len(SIZE as u64)?;
     }
     let prot = if writable {
         libc::PROT_READ | libc::PROT_WRITE
@@ -348,7 +341,6 @@ pub unsafe fn map_file(path: &Path, create: bool, writable: bool) -> io::Result<
         }
         libc::flock(fd, libc::LOCK_UN);
     }
-    drop(guard);
     Ok(m)
 }
 
@@ -393,14 +385,8 @@ pub fn init(path: &Path, enabled: bool) {
             // root CLI created could not be mapped read-write by the site's
             // user, and without the arena there is no coherence heartbeat, so
             // that user's workers would serve from the fallback for good.
-            // map_file below then opens it with this process's own rights.
             let _owner = crate::own::of(dir);
             let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o644)
-                .open(path);
         }
         match unsafe { map_file(path, true, true) } {
             Ok(p) => Some(Handle(p)),

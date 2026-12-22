@@ -144,4 +144,43 @@ foreach ([
     eq($results[$label] ?? 'missing', 'ok', "after root, the site's user $label");
 }
 
+// ── what the site's user planted ─────────────────────────────────────────────
+// It can replace every entry of the derived dir. A root process that followed a
+// link there would write to a file, or create one in a directory, of its choice.
+$victim = "$base-victim";
+mkdir($victim, 0755);
+file_put_contents("$victim/file", str_repeat('x', 10000));
+register_shutdown_function(function () use ($victim) {
+    exec('rm -rf ' . escapeshellarg($victim));
+});
+$root_run = function (string $code) use ($root, $trash): int {
+    exec('QUANTA_DB_ROOT=' . escapeshellarg($root) . ' QUANTA_DB_TRASHBIN_DIR=' . escapeshellarg($trash)
+        . ' QUANTA_DB_LOCK_DIR=' . escapeshellarg($GLOBALS['__qdb_base'] . '/locks')
+        . ' QUANTA_DB_METRICS_PATH=' . escapeshellarg($GLOBALS['__qdb_base'] . '/metrics.shm')
+        . ' php -n -d extension=' . escapeshellarg(getenv('QDB_EXT') ?: 'quanta_db')
+        . ' -r ' . escapeshellarg("try { $code } catch (Throwable \$e) { exit(3); }") . ' 2>&1', $o, $code);
+    return $code;
+};
+$plant = function (string $target, string $link) use ($uid, $gid) {
+    exec('rm -rf ' . escapeshellarg($link));
+    symlink($target, $link);
+    lchown($link, $uid);
+    lchgrp($link, $gid);
+};
+$plant("$victim/file", "$base/metrics.shm");
+$root_run('QuantaDb::coherent();');
+clearstatcache();
+eq(filesize("$victim/file"), 10000, 'a link in place of the metrics arena is not written through');
+
+$plant("$victim/file", "$base/locks/home.lock");
+$root_run('QuantaDb::put("home", ["title" => "x"]);');
+$plant("$victim/none", "$base/locks/legacy.lock");
+$root_run('QuantaDb::put("legacy", ["title" => "x"]);');
+ok(!file_exists("$victim/none"), 'a link in place of a lock file creates nothing');
+
+$plant($victim, "$base/locks");
+$root_run('QuantaDb::put("home", ["title" => "x"]);');
+eq(array_values(array_diff(scandir($victim), ['.', '..'])), ['file'], "a link in place of the lock dir puts nothing in root's directory");
+eq(md5_file("$victim/file"), md5(str_repeat('x', 10000)), "root's file is unchanged");
+
 finish();
