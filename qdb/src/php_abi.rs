@@ -115,7 +115,10 @@ pub fn push_zend_string(out: &mut Vec<u8>, bytes: &[u8]) -> u32 {
 }
 
 /// Read back the `len` of a `zend_string` encoded by [`push_zend_string`].
-/// Used for validation; the extension otherwise hands the address to PHP.
+/// Used for validation; the extension otherwise hands the address to PHP. So
+/// this also refuses what PHP would write to, in a mapping it can only read: a
+/// string not marked interned has its references counted, and one without a hash
+/// gets it stored.
 #[must_use]
 pub fn zend_string_len(image: &[u8], off: usize) -> Option<usize> {
     let hdr_end = off.checked_add(ZS_HEADER_SIZE)?;
@@ -129,7 +132,9 @@ pub fn zend_string_len(image: &[u8], off: usize) -> Option<usize> {
     if hdr_end.checked_add(len)?.checked_add(1)? > image.len() {
         return None;
     }
-    Some(len)
+    let interned = image[off + 4..off + 8] == ZS_TYPE_INFO_INTERNED.to_ne_bytes();
+    let hashed = image[off + 8..off + 16] != [0u8; 8];
+    (interned && hashed && image[hdr_end + len] == 0).then_some(len)
 }
 
 #[cfg(test)]
@@ -193,6 +198,15 @@ mod tests {
         assert_eq!(b % 8, 0);
         assert_eq!(zend_string_len(&buf, a as usize), Some(5));
         assert_eq!(zend_string_len(&buf, b as usize), Some(0));
+        // Not interned, no hash, no end: PHP would write to the first two.
+        for (at, v) in [(4, 0u8), (15, 0), (29, 1)] {
+            let mut bad = buf.clone();
+            bad[at] = v;
+            if at == 15 {
+                bad[8..16].fill(0);
+            }
+            assert_eq!(zend_string_len(&bad, a as usize), None, "byte {at}");
+        }
         // bytes land right after the header, NUL-terminated
         let s = a as usize + ZS_OFF_VAL;
         assert_eq!(&buf[s..s + 5], b"title");

@@ -714,6 +714,23 @@ fn rel_of(cfg: &Config, path: &Path) -> String {
         .unwrap_or_else(|_| path.to_string_lossy().to_string())
 }
 
+/// Where a record says its node is, if that is below the data root.
+///
+/// `RecordView::parse` has settled that for the path as written. For root it is
+/// also settled for the path as it is on disk: the site's user can put a link to
+/// any directory in the tree and name something behind it, and what root renames
+/// or writes there the kernel does not check.
+fn rec_path(cfg: &Config, rec: &shm::RecordView) -> Option<PathBuf> {
+    let path = cfg.root.join(rec.rel_path());
+    if unsafe { libc::geteuid() } == 0 {
+        // A path that is gone leads nowhere; that is for the caller to notice.
+        if path.canonicalize().is_ok_and(|real| real != path) {
+            return None;
+        }
+    }
+    Some(path)
+}
+
 fn row_from_snap(cfg: &Config, name: &str, e: &cache::SnapEntry) -> NodeRow {
     let _ = cfg;
     NodeRow {
@@ -731,15 +748,18 @@ fn resolve_node(cfg: &Config, name: &str) -> Result<Option<NodeRow>, DbError> {
     ensure_valid_name(name)?;
     if let Some(seg) = seg_current(cfg) {
         match seg.lookup(name) {
-            Lookup::Found(rec) if !rec.is_tombstone() => {
-                metrics::shm_hit();
-                return Ok(Some(NodeRow {
-                    name: name.to_string(),
-                    path: cfg.root.join(rec.rel_path()).to_string_lossy().to_string(),
-                    father: rec.father().map(str::to_string),
-                    generation: rec.generation as i64,
-                }));
-            }
+            Lookup::Found(rec) if !rec.is_tombstone() => match rec_path(cfg, &rec) {
+                Some(path) => {
+                    metrics::shm_hit();
+                    return Ok(Some(NodeRow {
+                        name: name.to_string(),
+                        path: path.to_string_lossy().to_string(),
+                        father: rec.father().map(str::to_string),
+                        generation: rec.generation as i64,
+                    }));
+                }
+                None => metrics::shm_invalid(),
+            },
             Lookup::Found(_) | Lookup::Absent => {
                 // The daemon keeps the segment authoritative; a miss (or
                 // tombstone) is a definitive absence — no walk.
@@ -810,7 +830,7 @@ fn resolve_stale(cfg: &Config, name: &str) -> Option<NodeRow> {
     if rec.is_tombstone() {
         return None;
     }
-    let path = cfg.root.join(rec.rel_path());
+    let path = rec_path(cfg, &rec)?;
     if !path.is_dir() {
         // Positive evidence that the tree moved under the segment. Counted
         // separately from a plain miss: a rising share here is the signal that
@@ -887,8 +907,7 @@ fn resolve_subtree_dir(cfg: &Config, name: &str) -> Result<Option<PathBuf>, DbEr
     if let Some(seg) = seg_current(cfg) {
         if let Lookup::Found(rec) = seg.lookup(name) {
             if !rec.is_tombstone() {
-                let p = cfg.root.join(rec.rel_path());
-                if p.is_dir() {
+                if let Some(p) = rec_path(cfg, &rec).filter(|p| p.is_dir()) {
                     return Ok(Some(p));
                 }
             }
@@ -1443,9 +1462,14 @@ fn shm_load(cfg: &Config, name: &str, o: &LoadOpts) -> Result<LoadOutcome, DbErr
         return Ok(LoadOutcome::Absent);
     };
     let generation = rec.generation as i64;
-    let path = o
-        .want_path
-        .then(|| cfg.root.join(rec.rel_path()).to_string_lossy().to_string());
+    let path = if o.want_path {
+        let Some(p) = rec_path(cfg, &rec) else {
+            return Ok(LoadOutcome::Unavailable);
+        };
+        Some(p.to_string_lossy().to_string())
+    } else {
+        None
+    };
     let json = match image_zval(cfg, &seg, &rec, lang, o.objects)? {
         Some(z) => z,
         None => match bytes {

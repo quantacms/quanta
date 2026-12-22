@@ -352,6 +352,15 @@ fn rd_i64(b: &[u8], off: usize) -> i64 {
     i64::from_le_bytes(b[off..off + 8].try_into().expect("8 bytes"))
 }
 
+/// Whether joining `rel` to a directory names something below that directory.
+///
+/// A node's path is joined to the data root by whoever reads its record, and
+/// then written to, renamed or deleted. `Path::join` lets an absolute path
+/// replace the root and keeps every `..`.
+pub fn stays_below(rel: &str) -> bool {
+    !rel.contains('\0') && rel.split('/').all(|c| !matches!(c, "" | "." | ".."))
+}
+
 /// Decoded (but not copied) record. `bytes` is the exact record slice; all the
 /// variable-section offsets were validated by [`RecordView::parse`].
 pub struct RecordView<'a> {
@@ -411,7 +420,8 @@ pub struct LangView<'a> {
 
 impl<'a> RecordView<'a> {
     /// Validate the whole variable-section geometry once; any inconsistency
-    /// (torn slot, corrupt bytes) yields `None`, never a panic.
+    /// (torn slot, corrupt bytes) yields `None`, never a panic. So does a path
+    /// that leaves the data root, whoever wrote it there.
     pub fn parse(bytes: &'a [u8]) -> Option<RecordView<'a>> {
         if bytes.len() < REC_FIXED {
             return None;
@@ -475,6 +485,9 @@ impl<'a> RecordView<'a> {
             if img_off.checked_add(img_len)? > bytes.len() {
                 return None;
             }
+        }
+        if !v.is_tombstone() && !stays_below(v.rel_path()) {
+            return None;
         }
         Some(v)
     }
@@ -1297,6 +1310,34 @@ mod tests {
         // An unstattable path must not invent a failure: fall through to the
         // old behaviour rather than refusing to build a segment that may fit.
         assert!(check_space_for(Path::new("/definitely/not/a/real/path"), 1024).is_ok());
+    }
+
+    #[test]
+    fn a_record_whose_path_leaves_the_root_is_no_record() {
+        for (rel, ok) in [
+            ("home", true),
+            ("pages/..hidden/a b", true),
+            ("/etc", false),
+            ("../x", false),
+            ("a/../../x", false),
+            ("a/./b", false),
+            ("a//b", false),
+            ("a\0b", false),
+            ("", false),
+        ] {
+            let r = RecordInput {
+                name: "n",
+                rel_path: rel,
+                father: None,
+                generation: 1,
+                mtime: 0,
+                children: &[],
+                inlinks: &[],
+                langs: &[],
+            };
+            assert_eq!(RecordView::parse(&encode_record(&r, false)).is_some(), ok, "{rel:?}");
+        }
+        assert!(RecordView::parse(&encode_tombstone("n", 1)).is_some());
     }
 
     fn tmpdir(tag: &str) -> PathBuf {
