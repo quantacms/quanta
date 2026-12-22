@@ -45,13 +45,14 @@ pub fn acquire(cfg: &Config, name: &str) -> Result<NodeLock, DbError> {
 /// exclusive lock through a read-only descriptor, so the node is locked either
 /// way.
 fn open_lock(dir: &Path, path: &Path) -> io::Result<File> {
-    let rw = {
+    {
         let _owner = crate::own::of(dir);
-        std::fs::create_dir_all(dir)
-            .and_then(|()| OpenOptions::new().create(true).write(true).open(path))
-    };
-    match rw {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => File::open(path).map_err(|_| e),
+        std::fs::create_dir_all(dir)?;
+    }
+    match crate::own::open(path, OpenOptions::new().create(true).write(true)) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            crate::own::open(path, OpenOptions::new().read(true)).map_err(|_| e)
+        }
         r => r,
     }
 }
