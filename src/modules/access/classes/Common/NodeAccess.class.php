@@ -85,9 +85,9 @@ class NodeAccess extends Access implements \Quanta\Common\Cacheable  {
           // If node doesn't exist, allow no permission to it.
           if ((!$node_is_object || !$this->node->exists) && $this->getAction() != \Quanta\Common\Node::NODE_ACTION_ADD) {
             new Message($this->env,
-              t('Error: trying to perform the !action action on a non existing node !node.', array(
-                '!node' => $node_is_object ? $this->node->name : '(none)',
-                '!action' => $this->getAction())),
+              t('Error: trying to perform the @action action on a non existing node @node.', array(
+                '@node' => $node_is_object ? $this->node->name : '(none)',
+                '@action' => $this->getAction())),
               \Quanta\Common\Message::MESSAGE_WARNING
             );
           } elseif ($node_is_object) {
@@ -140,7 +140,7 @@ class NodeAccess extends Access implements \Quanta\Common\Cacheable  {
 
         default:
           new Message($this->env,
-            t('Error: the action !action is unknown.', array('!action' => $this->getAction())),
+            t('Error: the action @action is unknown.', array('@action' => $this->getAction())),
             \Quanta\Common\Message::MESSAGE_ERROR
           );
       }

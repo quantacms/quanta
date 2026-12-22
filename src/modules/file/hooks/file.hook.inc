@@ -179,7 +179,7 @@ function file_node_after_save(Environment $env, array &$vars) {
       $fileobj = new FileObject($env, $tmp_file_path, $node);
       // Check that uploaded files are valid.
       if (!$fileobj->isPublic()) {
-        new Message($env, t('The file <b>!file</b> has an invalid name and could not be uploaded. Please use a different name.', array('!file' => $file)), \Quanta\Common\Message::MESSAGE_WARNING);
+        new Message($env, t('The file <b>@file</b> has an invalid name and could not be uploaded. Please use a different name.', array('@file' => $file)), \Quanta\Common\Message::MESSAGE_WARNING);
       }
       elseif (is_file($tmp_file_path) && !is_link($tmp_file_path)) {
         $normalize_file_path = Api::normalizeFilePath($file);
@@ -189,7 +189,7 @@ function file_node_after_save(Environment $env, array &$vars) {
         
       }
       else {
-        new Message($env, t('The file <b>!file</b> is invalid and could not be uploaded.', array('!file' => $file)), \Quanta\Common\Message::MESSAGE_WARNING);
+        new Message($env, t('The file <b>@file</b> is invalid and could not be uploaded.', array('@file' => $file)), \Quanta\Common\Message::MESSAGE_WARNING);
       }
     }
     $vars['uploaded_files'] = $uploaded_files;

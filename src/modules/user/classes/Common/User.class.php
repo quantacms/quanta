@@ -209,7 +209,7 @@ class User extends Node {
     $vars = array('user' => $this);
     // If user dir doesn't exist.
     if (!($this->exists)) {
-      new Message($this->env, $this->getName() . ' is not a valid username. Please try to [LOGIN] again', \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_SCREEN);
+      new Message($this->env, t('@user is not a valid username. Please try to [LOGIN] again', array('@user' => $this->getName())), \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_SCREEN);
       new Message($this->env, 'Someone tried to login with wrong username: ' . $this->name, \Quanta\Common\Message::MESSAGE_WARNING, \Quanta\Common\Message::MESSAGE_TYPE_LOG);
     }
 
