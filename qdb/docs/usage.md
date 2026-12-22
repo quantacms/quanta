@@ -121,7 +121,7 @@ are not. The extension has no `enabled` key and never reads any of these:
 |---|---|---|
 | `QUANTA_DB_ENABLED=0` | `docker/docker-entrypoint.sh` | Deletes `conf.d/quanta-db.ini` so the `.so` is never loaded, and sets `QUANTA_DB_DAEMON=off`. |
 | `QUANTA_DB_DAEMON=off` | `docker/qdbd-run.sh` | The supervisord wrapper exits immediately, so no daemon runs. The extension still loads and serves in fallback mode. |
-| `QUANTA_DB_METRICS_LISTEN` | `docker/qdbstat-exporter.sh` | `host:port` for the Prometheus `/metrics` exporter. Unset, the wrapper exits 0 and no port is opened. |
+| `QUANTA_DB_METRICS_LISTEN` | `docker/qdbstat-exporter.sh` | `host:port` for the Prometheus `/metrics` exporter. Unset, the wrapper exits 0 and no port is opened. The exporter asks for no password: let only the scraper reach the port (a firewall, or a NetworkPolicy). |
 | `QUANTA_DB_DASHBOARD_LISTEN` | `docker/qdbstat-dashboard.sh` | `host:port` for the web file browser. Unset, the wrapper exits 0 and no port is opened. |
 | `QUANTA_DB_DASHBOARD_TOKEN` | `qdbstat --dashboard` | Optional shared secret for that dashboard; when set, every `/api/*` route requires it, and the page asks for it if the URL has no `?token=`. Required for export and import. |
 | `QUANTA_DB_DASHBOARD_BASE_PATH` | `qdbstat --dashboard` | URL prefix it is served under (e.g. `/qdb`), for an ingress that routes a sub-path to it. Empty = the root. |
