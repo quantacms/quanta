@@ -514,7 +514,12 @@
       }
 
       $path = $env->nodePath($node_name);
-      $node = new Node($env, $node_name, $father, $language, $path);
+      // An existing node stays where it is, whatever father the request names.
+      $is_update = ($action == Node::NODE_ACTION_EDIT || $action == Node::NODE_ACTION_CHANGE_AUTHOR) && !empty($path);
+      $node = new Node($env, $node_name, $is_update ? NULL : $father, $language, $path);
+      if ($is_update) {
+        $node->buildFather();
+      }
 
       // Setup the after-save redirect.
       if (isset($form_data['redirect'])) {
@@ -526,17 +531,24 @@
         case Node::NODE_ACTION_EDIT:
         case Node::NODE_ACTION_DUPLICATE:
         case Node::NODE_ACTION_CHANGE_AUTHOR:
-          if ($action == Node::NODE_ACTION_ADD || !$node->exists || (!empty($language) && $node->father->exists)) {
-            $check_access = $node->father;
-            // Setup the path of the node to be created / updated.
+          if ($is_update) {
+            // The node itself decides who may edit it, not its father. Its
+            // permissions are in its main document, not in its translations.
+            $access_check = NodeAccess::check($env, $action, array('node' => NodeFactory::load($env, $node_name, Localization::LANGUAGE_NEUTRAL)));
+          }
+          elseif (empty($node->father) || !$node->father->exists) {
+            $access_check = FALSE;
+          }
+          else {
+            // A node that doesn't exist yet is added to its father, whichever
+            // action the request names.
+            $access_check = NodeAccess::check($env, Node::NODE_ACTION_ADD, array('node' => $node->father));
+            // Setup the path of the node to be created.
             $node->path = $node->father->path . '/' . $node_name;
             $node->setAuthor($user->getName());
-          } else {
-            $check_access = $node;
           }
 
           // Check if the user can access node add / edit for this node.
-          $access_check = (NodeAccess::check($env, $action, array('node' => $check_access)));
           if ($access_check) {
             if (isset($form_data['edit-title'])) {
               // Setup all node data (title, Body, etc.)
@@ -633,8 +645,18 @@
                 }
               }
             }
+            // A node without a name would be saved in its father's directory. What
+            // the form says about an empty title is up to its own validation.
+            $valid = $node->validate() && $validation_status && $vars['form_validated'];
+            if ($valid && trim((string) $node->getName()) === '') {
+              new Message($env, t('Node title can not be empty.'), Message::MESSAGE_WARNING, Message::MESSAGE_TYPE_VALIDATION);
+              $valid = FALSE;
+            }
             // If the node is validated, proceed with saving it.
-            if ($node->validate() && $validation_status && $vars['form_validated']) {
+            if ($valid) {
+              if ($is_update) {
+                User::keepAccountInMainDocument($env, $node);
+              }
               $node->save();
               // Hook node_add_complete, node_edit_complete, etc.
               $env->hook($action . '_complete', $vars);

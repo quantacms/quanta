@@ -94,7 +94,7 @@ display and the `quanta_db` kill switch. It is driven by environment variables:
 | --- | --- | --- |
 | `QUANTA_DIR` | `/var/www/quanta` | Quanta source root |
 | `QUANTA_SITE` | `localhost` | canonical site directory under `sites/` |
-| `IS_PRODUCTION` | unset (dev) | `true`/`1` turns PHP error display off |
+| `IS_PRODUCTION` | unset (errors not displayed) | `false`/`0` shows PHP errors in the pages, for development |
 | `QUANTA_DB_ENABLED` | `1` | `0`/`off` unloads `quanta_db.so` and runs the legacy filesystem paths |
 | `SITE_ALIASES` | empty | comma-separated extra hostnames symlinked to the site |
 | `QUANTA_ASSETS_DIR` | `/usr/local/share/quanta/assets` | where the image keeps the CSS/JS bundles |
@@ -119,8 +119,8 @@ php-fpm runs as `www-data`, while a `docker exec` / `kubectl exec` runs as root.
 (`www-data` once the entrypoint has run) before it does anything, so what it
 writes stays writable by php-fpm. It does that in place: the arguments, `-d`
 options, output and exit status are the same as before. Set
-`QUANTA_DOCTOR_AS_ROOT=1` to keep root on purpose, as the entrypoint and
-`quanta-build-assets` do before they fix ownership themselves. Other PHP run as
+`QUANTA_DOCTOR_AS_ROOT=1` to keep root on purpose, as
+`quanta-build-assets` does before it fixes ownership itself. Other PHP run as
 root (`php -r …`, scripts) still writes as root, except that the `quanta_db`
 extension creates its own files as the owner of the directory they go in (see
 `qdb/docs/usage.md`).

@@ -70,10 +70,10 @@ class Doctor extends DataContainer {
     // Load command line parameters starting with --.
 
     foreach ($doctor_args as $doctor_arg) {
-      $doctor_arg_expl = explode('=', $doctor_arg);
+      $doctor_arg_expl = explode('=', $doctor_arg, 2);
       if (substr($doctor_arg_expl[0], 0, 2) == '--') {
         $doctor_arg_name = substr($doctor_arg_expl[0], 2);
-        $doctor_arg_val = ((count($doctor_arg_expl) == 0) ? $doctor_arg_name : $doctor_arg_expl[1]);
+        $doctor_arg_val = $doctor_arg_expl[1] ?? NULL;
         $this->setData($doctor_arg_name, $doctor_arg_val);
       }
     }
@@ -431,10 +431,16 @@ class Doctor extends DataContainer {
     if ($hidden) {
       system('stty -echo');
     }
-    $answer = str_replace("\n", "", fgets(STDIN));
+    $answer = fgets(STDIN);
     if ($hidden) {
       system('stty echo');
     }
+    if ($answer === FALSE) {
+      // Nobody there to answer: an empty answer would be taken for theirs.
+      $this->ko('This needs an answer, and there is no input to read it from.');
+      exit(1);
+    }
+    $answer = str_replace("\n", "", $answer);
 
     if (!empty($values) && !isset($allowed_values[$answer])) {
       $this->ko('Invalid choice: ' . $answer . var_export($values));

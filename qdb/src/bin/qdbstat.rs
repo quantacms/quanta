@@ -72,8 +72,9 @@ OPTIONS:
                            killed (default: 127.0.0.1:9110, or
                            $QUANTA_DB_DASHBOARD_LISTEN). Unlike --listen this
                            serves node paths and document content, so it binds
-                           loopback unless told otherwise and honours
-                           $QUANTA_DB_DASHBOARD_TOKEN as a shared secret.
+                           loopback unless told otherwise, and asks for the
+                           shared secret $QUANTA_DB_DASHBOARD_TOKEN. Without
+                           one it makes one up and prints the address with it.
         --base-path <PATH> URL prefix the dashboard is reached at, e.g. /qdb
                            (default: none, or $QUANTA_DB_DASHBOARD_BASE_PATH).
                            Set it when an ingress routes a sub-path here: the
@@ -1568,22 +1569,28 @@ impl ArenaWatch {
 
 /// Serve `/metrics` until killed.
 ///
-/// Deliberately a single-threaded accept loop with no dependencies: a scrape
-/// arrives once a scrape interval, the body is a few KB built from atomic
-/// loads, and the process this runs beside is the one serving the site — an
-/// exporter that needs a runtime to publish its counters has the cost/benefit
-/// backwards. A slow client cannot wedge it either way, because the socket
-/// carries a read and a write timeout.
+/// No dependencies: a scrape arrives once a scrape interval, the body is a few
+/// KB built from atomic loads, and the process this runs beside is the one
+/// serving the site — an exporter that needs a runtime to publish its counters
+/// has the cost/benefit backwards.
+///
+/// A thread per connection, though, and few of them: a client that is slow to
+/// say what it wants must not make the scraper wait for its turn. Each has
+/// `EXCHANGE_TIMEOUT` for the whole exchange and can make this read no more
+/// than one line of `MAX_REQUEST_LINE`.
 fn serve(addr: &str, shm_path: PathBuf, data_dir: PathBuf) -> Result<(), String> {
-    use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     let listener = TcpListener::bind(addr).map_err(|e| format!("cannot listen on {addr}: {e}"))?;
     eprintln!("qdbstat: serving /metrics on {addr}");
-    let mut arena = ArenaWatch::new(shm_path);
+    let arena = Arc::new(Mutex::new(ArenaWatch::new(shm_path)));
+    let data_dir = Arc::new(data_dir);
+    let inflight = Arc::new(AtomicUsize::new(0));
 
     for stream in listener.incoming() {
-        let mut stream = match stream {
+        let stream = match stream {
             Ok(s) => s,
             // A failed accept is per-connection (the peer went away, or the
             // process is out of descriptors); neither is a reason to stop
@@ -1593,47 +1600,75 @@ fn serve(addr: &str, shm_path: PathBuf, data_dir: PathBuf) -> Result<(), String>
                 continue;
             }
         };
-        let timeout = Some(Duration::from_secs(10));
-        let _ = stream.set_read_timeout(timeout);
-        let _ = stream.set_write_timeout(timeout);
-
-        // Only the request line is parsed. Headers are read and dropped:
-        // nothing here varies by them, and the exposition format has no
-        // negotiation worth honouring.
-        let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_err() {
-            continue;
+        if inflight.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
+            continue; // closes it
         }
-        let mut parts = line.split_whitespace();
-        let method = parts.next().unwrap_or("");
-        let path = parts.next().unwrap_or("");
-        let path = path.split('?').next().unwrap_or(path);
-
-        let response = match (method, path) {
-            ("GET" | "HEAD", "/metrics") => {
-                let (s, arena_ok) = arena.snapshot();
+        inflight.fetch_add(1, Ordering::Relaxed);
+        let (arena, data_dir, done) = (Arc::clone(&arena), Arc::clone(&data_dir), Arc::clone(&inflight));
+        let spawned = std::thread::Builder::new().name("qdb-metrics".into()).spawn(move || {
+            answer(&stream, EXCHANGE_TIMEOUT, || {
+                // A poisoned lock is a snapshot that panicked, which leaves the
+                // last good mapping in place.
+                let (s, arena_ok) = arena.lock().unwrap_or_else(|e| e.into_inner()).snapshot();
                 let seg = seg_stats(&data_dir, s.data_epoch);
                 let fs = shm_fs(&data_dir);
-                let body = to_prometheus(&s, &seg, &fs, arena_ok);
-                http(200, "text/plain; version=0.0.4; charset=utf-8", &body, method == "HEAD")
-            }
-            // A liveness answer for the exporter itself, distinct from the
-            // health of what it measures: this says the process is up, the
-            // metrics say whether the index is.
-            ("GET" | "HEAD", "/healthz") => http(200, "text/plain; charset=utf-8", "ok\n", method == "HEAD"),
-            ("GET" | "HEAD", "/") => http(
-                200,
-                "text/html; charset=utf-8",
-                "<html><body><a href=\"/metrics\">/metrics</a></body></html>\n",
-                method == "HEAD",
-            ),
-            ("GET" | "HEAD", _) => http(404, "text/plain; charset=utf-8", "not found\n", method == "HEAD"),
-            _ => http(405, "text/plain; charset=utf-8", "method not allowed\n", false),
-        };
-        let _ = stream.write_all(response.as_bytes());
-        let _ = stream.flush();
+                to_prometheus(&s, &seg, &fs, arena_ok)
+            });
+            done.fetch_sub(1, Ordering::Relaxed);
+        });
+        if spawned.is_err() {
+            inflight.fetch_sub(1, Ordering::Relaxed);
+        }
     }
     Ok(())
+}
+
+/// Connections the exporter answers at once; one more is closed.
+const MAX_CONNECTIONS: usize = 16;
+
+/// A request and its response, together.
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The longest request line read.
+const MAX_REQUEST_LINE: u64 = 8 << 10;
+
+/// Read one request and answer it, or give up after `limit`.
+///
+/// Only the request line is read: nothing here varies by the headers, and the
+/// exposition format has no negotiation worth honouring.
+fn answer(stream: &std::net::TcpStream, limit: Duration, metrics: impl FnOnce() -> String) {
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    let mut line = String::new();
+    let mut reader = BufReader::new(dashboard::Timed::within(stream, limit)).take(MAX_REQUEST_LINE);
+    if reader.read_line(&mut line).is_err() || !line.ends_with('\n') {
+        return;
+    }
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+    let path = path.split('?').next().unwrap_or(path);
+
+    let response = match (method, path) {
+        ("GET" | "HEAD", "/metrics") => {
+            http(200, "text/plain; version=0.0.4; charset=utf-8", &metrics(), method == "HEAD")
+        }
+        // A liveness answer for the exporter itself, distinct from the
+        // health of what it measures: this says the process is up, the
+        // metrics say whether the index is.
+        ("GET" | "HEAD", "/healthz") => http(200, "text/plain; charset=utf-8", "ok\n", method == "HEAD"),
+        ("GET" | "HEAD", "/") => http(
+            200,
+            "text/html; charset=utf-8",
+            "<html><body><a href=\"/metrics\">/metrics</a></body></html>\n",
+            method == "HEAD",
+        ),
+        ("GET" | "HEAD", _) => http(404, "text/plain; charset=utf-8", "not found\n", method == "HEAD"),
+        _ => http(405, "text/plain; charset=utf-8", "method not allowed\n", false),
+    };
+    let mut out = dashboard::Timed::within(stream, limit);
+    let _ = out.write_all(response.as_bytes());
+    let _ = out.flush();
 }
 
 /// A complete HTTP/1.1 response. `Connection: close` because the loop serves
@@ -1714,13 +1749,12 @@ fn transfer_policy(a: &Args, has_token: bool) -> transfer::Policy {
         None
     };
     // An archive is the whole site in one download, payload files and
-    // templates included. A dashboard with no token on loopback can be read
-    // by any web page open in the same browser, through DNS rebinding, so
-    // export takes the token as import does.
+    // templates included, so it takes a secret somebody chose, as import does,
+    // and not one made up at start and printed to the log.
     let export_off = if !has_token {
         Some(
             "It needs QUANTA_DB_DASHBOARD_TOKEN: an archive is the whole site in one download, and \
-             without a token any web page open in the same browser could fetch it.",
+             the token made up at start is in the log.",
         )
     } else {
         None
@@ -1779,16 +1813,36 @@ fn main() {
     }
 
     if let Some(addr) = args.dashboard.clone() {
-        let token = std::env::var("QUANTA_DB_DASHBOARD_TOKEN")
+        let set = std::env::var("QUANTA_DB_DASHBOARD_TOKEN")
             .ok()
             .filter(|v| !v.is_empty());
-        let transfer = transfer_policy(&args, token.is_some());
+        let transfer = transfer_policy(&args, set.is_some());
+        let base_path = dashboard::normalize_base(&args.base_path);
+        // Never without one. An address is not access control: a port on
+        // loopback is open to every process here and, through DNS rebinding,
+        // to every web page in a browser that a tunnel makes it reachable from.
+        let token = match set {
+            Some(t) => t,
+            None => match dashboard::random_token() {
+                Ok(t) => {
+                    eprintln!(
+                        "qdbstat: QUANTA_DB_DASHBOARD_TOKEN is not set; until the next start the \
+                         dashboard is at http://{addr}{base_path}/?token={t}"
+                    );
+                    t
+                }
+                Err(e) => {
+                    eprintln!("qdbstat: cannot make a dashboard token: {e}");
+                    std::process::exit(2);
+                }
+            },
+        };
         let cfg = dashboard::Config {
             addr,
             shm_path,
             data_dir,
-            token,
-            base_path: dashboard::normalize_base(&args.base_path),
+            token: Some(token),
+            base_path,
             transfer,
         };
         if let Err(e) = dashboard::serve(cfg, dashboard_stats) {
@@ -1970,6 +2024,54 @@ mod verdict_tests {
         let out = render(&s, &seg(160, 320), &ShmFs::default(), None, true, false);
         assert!(out.contains("DEGRADED"), "banner should warn:\n{out}");
         assert!(out.contains("1 failed (0s ago)"), "row:\n{out}");
+    }
+}
+
+#[cfg(test)]
+mod exporter_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+
+    /// A connected pair: the client's end and the server's.
+    fn pair() -> (TcpStream, TcpStream) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        (c, l.accept().unwrap().0)
+    }
+
+    #[test]
+    fn a_request_is_answered() {
+        let (mut c, s) = pair();
+        c.write_all(b"GET /metrics?x=1 HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+        answer(&s, Duration::from_secs(5), || "m 1\n".into());
+        drop(s);
+        let mut got = Vec::new();
+        let _ = c.read_to_end(&mut got);
+        let got = String::from_utf8_lossy(&got);
+        assert!(got.starts_with("HTTP/1.1 200") && got.ends_with("m 1\n"), "{got}");
+    }
+
+    #[test]
+    fn a_trickled_request_ends_at_the_limit() {
+        let (mut c, s) = pair();
+        std::thread::spawn(move || {
+            while c.write_all(b"G").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let t = Instant::now();
+        answer(&s, Duration::from_millis(400), || unreachable!());
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_line_without_an_end_is_not_collected() {
+        let (mut c, s) = pair();
+        let sent = std::thread::spawn(move || c.write_all(&vec![b'A'; 64 << 20]).is_ok());
+        answer(&s, Duration::from_secs(5), || unreachable!());
+        drop(s);
+        assert!(!sent.join().unwrap(), "all of it was read");
     }
 }
 

@@ -42,6 +42,11 @@ class User extends Node {
     'validation_errors',
   ];
 
+  /**
+   * What the account is, whatever language its page is read in.
+   */
+  const USER_ACCOUNT_FIELDS = ['password', 'roles'];
+
   /** @var array $roles */
   public $roles = array();
 
@@ -59,6 +64,7 @@ class User extends Node {
 
     if ($this->exists && (strlen($this->name) > 0)) {
       $this->loadJSON();
+      $this->completeTranslation();
       if (isset($this->json->roles)) {
         $this->roles = (array)$this->json->roles;
       }
@@ -78,6 +84,47 @@ class User extends Node {
 
     $vars = array('user' => &$this);
     $this->env->hook('user_load', $vars);
+  }
+
+  /**
+   * Take what a translation doesn't have from the main document.
+   *
+   * The account is kept there, and so is what is stored about the user after
+   * the translation was made.
+   */
+  private function completeTranslation() {
+    if (empty($this->jsonpath) || basename($this->jsonpath) == 'data.json') {
+      return;
+    }
+    $main = new Node($this->env, $this->name, NULL, Localization::LANGUAGE_NEUTRAL, $this->path);
+    foreach (get_object_vars($main->json) as $field => $value) {
+      if (!isset($this->json->{$field})) {
+        $this->json->{$field} = $value;
+      }
+    }
+  }
+
+  /**
+   * Keep the account fields out of a new translation of a user's node.
+   *
+   * A translation starts as a copy of the main document. With a password in it,
+   * it would go on accepting that one after it is changed in the main document.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param Node $node
+   *   The node about to be saved.
+   */
+  public static function keepAccountInMainDocument(Environment $env, $node) {
+    $language = $node->getLanguage();
+    if (empty($language) || $language == Localization::LANGUAGE_NEUTRAL
+      || dirname($node->path) != $env->dir['users']
+      || is_file($node->path . '/data_' . $language . '.json')) {
+      return;
+    }
+    foreach (self::USER_ACCOUNT_FIELDS as $field) {
+      $node->removeAttributeJSON($field);
+    }
   }
 
   /**
