@@ -488,6 +488,18 @@ class UserFactory {
     return \Firebase\JWT\JWT::encode($payload, $secret_key, 'HS256');
   }
 
+  /**
+   * Check a token made with generateToken(), or by a system sharing the key.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param string $token
+   *   The token.
+   *
+   * @return array|null
+   *   The token's content. NULL unless the token is signed with the site's key,
+   *   has an expiry date still to come, and names an existing account.
+   */
   public static function verifyToken($env, $token){
     if (empty($token) || !is_string($token) || substr_count($token, '.') !== 2) {
       return null;
@@ -498,10 +510,38 @@ class UserFactory {
     }
     try {
         $decoded = \Firebase\JWT\JWT::decode($token, new \Firebase\JWT\Key($secret_key, 'HS256'));
-        return (array) $decoded; // Returns payload as an array
+        $payload = (array) $decoded;
     } catch (\Throwable $e) {
         return null; // Invalid token
     }
+    // The decoder checks the expiry date only when there is one. A token
+    // without it would stay a login for as long as the key is in use.
+    if (empty($payload['exp']) || !self::isAccount($env, $payload['user_name'] ?? NULL)) {
+      return null;
+    }
+    return $payload;
+  }
+
+  /**
+   * Whether a name is that of an existing account.
+   *
+   * A User can be built on any name: without an account behind it, or on the
+   * name of a page, it would still be given the role of a logged-in user.
+   *
+   * @param Environment $env
+   *   The Environment.
+   * @param mixed $user_name
+   *   The name.
+   *
+   * @return bool
+   *   TRUE if there is such an account.
+   */
+  protected static function isAccount(Environment $env, $user_name) {
+    if (!is_string($user_name) || !preg_match('/^[^\/\\\\\x00]+$/', $user_name)) {
+      return FALSE;
+    }
+    $user = new User($env, $user_name);
+    return $user->exists && basename(dirname($user->path)) === basename($env->dir['users']);
   }
 
   public static function getBearerToken() {
