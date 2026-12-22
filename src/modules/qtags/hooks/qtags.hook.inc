@@ -44,6 +44,16 @@ function qtags_page_complete(Environment $env, array $vars) {
 /**
  * Implements hook_boot().
  *
+ * /qtag/<endpoint>/ answers the few requests a page's own scripts make for a
+ * Qtag's output. Each endpoint is a hook_qtag_request() implementation that
+ * takes plain parameters and checks access itself; one that doesn't exist is
+ * a 404.
+ *
+ * Markup from the request is never evaluated. Qtags run with the server's
+ * full privileges and mostly check no access of their own, so evaluating
+ * /qtag/<markup> and /q/<tag>/<attributes> handed the whole template language
+ * to anyone: files, .env values, user records and private nodes.
+ *
  * @param Environment $env
  *   The Environment.
  *
@@ -51,16 +61,21 @@ function qtags_page_complete(Environment $env, array $vars) {
  *   An array of variables.
  */
 function qtags_boot(Environment $env, array $vars) {
-  if ($env->request[1] == 'q') {
-    $env->setContext('qtag');
-		print QtagFactory::transformCodeTags($env, '[' . $env->request[2] . '|' . urldecode($env->request[3]) . ']');
-    exit;
+  if (!isset($env->request[1]) || ($env->request[1] != 'qtag' && $env->request[1] != 'q')) {
+    return;
   }
-  if ($env->request[1] == 'qtag') {
-    $env->setContext('qtag');
-		print QtagFactory::transformCodeTags($env, urldecode($env->request[2]));
-    exit;
+  $env->setContext('qtag');
+  $request = array(
+    'endpoint' => ($env->request[1] == 'qtag' && isset($env->request[2])) ? $env->request[2] : '',
+    'handled' => FALSE,
+  );
+  if ($request['endpoint'] !== '') {
+    $env->hook('qtag_request', $request);
   }
+  if (!$request['handled']) {
+    http_response_code(404);
+  }
+  exit;
 }
 
 /**
