@@ -26,7 +26,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 /// The filesystem identity of a directory's owner, held until dropped.
@@ -94,13 +94,53 @@ pub fn open(path: &Path, options: &OpenOptions) -> io::Result<File> {
         r => r?,
     };
     let m = file.metadata()?;
-    if !m.is_file() || m.nlink() != 1 {
+    if !m.is_file() || m.nlink() > 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("{} is not a plain file", path.display()),
         ));
     }
     Ok(file)
+}
+
+/// Whether what is in this file is to be believed: it is this user's, or root's.
+/// Root believes everybody here, it has the site's user's files to work with.
+pub fn is_ours(m: &std::fs::Metadata) -> bool {
+    let me = unsafe { libc::geteuid() };
+    me == 0 || m.uid() == me || m.uid() == 0
+}
+
+/// Make the last two components of `dir` directories only this user can enter.
+///
+/// They are in a place every user of the machine can write to, under a name
+/// everybody can work out. So one that is there already is used only when it is
+/// a real directory, of this user or of root; another user's would let that user
+/// replace whatever is put in it. Once a directory is this user's, the sticky bit
+/// of the place it is in keeps the others from moving it away.
+///
+/// Root makes nothing here: a directory of root's would shut the site's user out.
+pub fn private_dir(dir: &Path) -> io::Result<()> {
+    let me = unsafe { libc::geteuid() };
+    if me == 0 {
+        return Ok(());
+    }
+    for d in [dir.parent().unwrap_or(dir), dir] {
+        match std::fs::DirBuilder::new().mode(0o700).create(d) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Ok(()),
+            _ => {}
+        }
+        let m = std::fs::symlink_metadata(d)?;
+        if !m.is_dir() || !is_ours(&m) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} belongs to somebody else", d.display()),
+            ));
+        }
+        if m.uid() == me && m.mode() & 0o077 != 0 {
+            std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    Ok(())
 }
 
 impl Drop for AsOwner {
@@ -148,5 +188,28 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_private_dir_is_a_real_one_and_closed() {
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let top = std::env::temp_dir().join(format!("qdb_priv_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().mode() & 0o777;
+
+        private_dir(&top.join("a/b")).unwrap();
+        assert_eq!((mode(&top.join("a")), mode(&top.join("a/b"))), (0o700, 0o700));
+        std::fs::set_permissions(top.join("a"), std::fs::Permissions::from_mode(0o777)).unwrap();
+        private_dir(&top.join("a/b")).unwrap();
+        assert_eq!(mode(&top.join("a")), 0o700);
+
+        std::os::unix::fs::symlink(top.join("a"), top.join("link")).unwrap();
+        assert!(private_dir(&top.join("link/b")).is_err());
+        std::fs::write(top.join("file"), "").unwrap();
+        assert!(private_dir(&top.join("file/b")).is_err());
+        let _ = std::fs::remove_dir_all(&top);
     }
 }
