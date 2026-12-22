@@ -133,7 +133,7 @@ class Link extends HtmlTag {
         }
         $this->attributes['rel'] = $node->getName();
         if (empty($this->html_body)) {
-          $this->html_body = $node->getTitle();
+          $this->html_body = Api::string_normalize(Api::filter_xss($node->getTitle()));
         }
       }
     }
@@ -189,7 +189,7 @@ class Link extends HtmlTag {
     if ($is_current && !empty($anchor)) {
       $destination = '';
     }
-    $this->html_params['href'] = $destination . $anchor . $query;
+    $this->html_params['href'] = Api::has_script_scheme($destination) ? '#' : $destination . $anchor . $query;
     $this->html_params['target'] = $this->link_target;
     if (!empty($this->link_id)) {
       $this->html_params['id'] = $this->link_id;

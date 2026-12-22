@@ -22,12 +22,75 @@ class Api {
   /**
    * Instant JS redirect to another page.
    *
+   * It stays a script, not a Location header, so that a form sent by a script
+   * takes the whole page there too.
+   *
    * @param string $where
-   *   Where to redirect the user.
+   *   Where to redirect the user: a path, or a web address. A place on
+   *   another site is allowed, so one taken from a request has to go through
+   *   local_path() first.
    */
   public static function redirect($where) {
-    print '<script>window.location.href="' . $where . '";</script>';
+    $where = self::has_script_scheme($where) ? '/' : (string) $where;
+    print '<script>window.location.href=' . json_encode($where, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . ';</script>';
     exit;
+  }
+
+  /**
+   * Make sure a path taken from a request stays on this site.
+   *
+   * A browser reads a path starting with two slashes as another site.
+   *
+   * @param string $path
+   *   The path, with its query string.
+   *
+   * @return string
+   *   The path, starting with a single slash.
+   */
+  public static function local_path($path) {
+    return '/' . ltrim((string) $path, "/\\ \t\r\n\0");
+  }
+
+  /**
+   * Whether opening an address would run it as a script.
+   *
+   * @param string $url
+   *   The address, as text or as an HTML attribute's value.
+   *
+   * @return bool
+   *   TRUE for javascript: and the like.
+   */
+  public static function has_script_scheme($url) {
+    // Browsers ignore control characters and spaces there.
+    $url = preg_replace('/[\x00-\x20]+/', '', html_entity_decode((string) $url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    return preg_match('/^(javascript|vbscript|data):/i', $url) === 1;
+  }
+
+  /**
+   * Make a value taken from a request safe to put in a page.
+   *
+   * It stays text: it can't add HTML, end an attribute or a script's string,
+   * or be read as a Qtag.
+   *
+   * @param mixed $value
+   *   The value, or an array of them.
+   *
+   * @return mixed
+   *   The same, escaped.
+   */
+  public static function request_text($value) {
+    if (is_array($value)) {
+      return array_map(array(self::class, 'request_text'), $value);
+    }
+    if (!is_string($value)) {
+      return is_scalar($value) ? $value : '';
+    }
+    // A backslash would escape the quote that ends a script's string.
+    return str_replace(
+      array('<', '>', '"', "'", '\\', '[', ']', '{', '}', '|'),
+      array('&lt;', '&gt;', '&quot;', '&#039;', '&#092;', '&lbrack;', '&rbrack;', '&lbrace;', '&rbrace;', '&verbar;'),
+      $value
+    );
   }
 
   /**
@@ -109,7 +172,11 @@ class Api {
    */
   public static function valid_captcha($env,$captcha_response) {
     $recaptchaSecret = $env->getData('CAPTCHA_SECRET_KEY');
-    $response = file_get_contents("https://www.google.com/recaptcha/api/siteverify?secret=$recaptchaSecret&response=$captcha_response");
+    $response = file_get_contents('https://www.google.com/recaptcha/api/siteverify', FALSE, stream_context_create(array('http' => array(
+      'method' => 'POST',
+      'header' => 'Content-Type: application/x-www-form-urlencoded',
+      'content' => http_build_query(array('secret' => $recaptchaSecret, 'response' => $captcha_response)),
+    ))));
     $responseKeys = json_decode($response, true);
 
     if (empty($responseKeys["success"])|| intval($responseKeys["success"]) !== 1) {
@@ -351,7 +418,9 @@ class Api {
     // Perform the replacement
     $filtered_string = preg_replace_callback($pattern, $replacement, $string);
 
-    return $filtered_string;
+    // No tags, and no way out of a quoted attribute. Apostrophes are left
+    // alone: these texts are also used where HTML isn't decoded.
+    return str_replace(array('<', '>', '"'), array('&lt;', '&gt;', '&quot;'), $filtered_string);
 }
   /**
    * Get Browser (user agent) info.

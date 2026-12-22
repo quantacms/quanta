@@ -11,6 +11,6 @@ class Context extends Qtag {
    *   The rendered Qtag.
    */
   public function render() {
-    return $_REQUEST['context'];
+    return isset($_REQUEST['context']) ? \Quanta\Common\Api::request_text($_REQUEST['context']) : NULL;
   }
 }

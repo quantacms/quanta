@@ -161,12 +161,12 @@ class UserFactory {
             switch ($key) {
               case 'first_name':
                 if (!empty($value)) {
-                  $user->setFirstName($value);
+                  $user->setFirstName(strip_tags($value));
                 }
                 break;
               case 'last_name':
                 if (!empty($value)) {
-                  $user->setLastName($value);
+                  $user->setLastName(strip_tags($value));
                 }
               break;
 
@@ -178,7 +178,7 @@ class UserFactory {
 
               case 'edit_title':
                 if (!empty($value)) {
-                  $user->setTitle($value);
+                  $user->setTitle(strip_tags($value));
                 }
               break;
               

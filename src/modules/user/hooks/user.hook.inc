@@ -30,7 +30,7 @@ function user_boot(Environment $env, array $vars) {
           // Redirect to clean URL (remove token parameter)
           $clean_url = preg_replace('/([?&])token=[^&]+(&|$)/', '$1', $_SERVER['REQUEST_URI']);
           $clean_url = rtrim(rtrim($clean_url, '&'), '?'); // Remove trailing ? or &
-          \Quanta\Common\Api::redirect($clean_url);
+          \Quanta\Common\Api::redirect(\Quanta\Common\Api::local_path($clean_url));
       }
   }
 }
