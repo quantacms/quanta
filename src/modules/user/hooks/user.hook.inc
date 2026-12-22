@@ -366,13 +366,13 @@ function user_user_form_form_validate(Environment $env, &$vars) {
     }
     // For register, check that no user with the same username already exists.
     if ($user->exists && ($form_state->getType() == \Quanta\Common\User::USER_ACTION_REGISTER)) {
-      $form_state->validationError('username', t('Username %name already exists!', array('%name' => $user->name)));
+      $form_state->validationError('username', t('Username @name already exists!', array('@name' => $user->name)));
     }
   }
 
   // Checks that email is not used by other users.
   if ($mail_exists && ($form_state->getType() == \Quanta\Common\User::USER_ACTION_REGISTER)) {
-    $form_state->validationError('email', t('Email %address already exists!', array('%address' => $user->getEmail())));
+    $form_state->validationError('email', t('Email @address already exists!', array('@address' => $user->getEmail())));
   }
   // Checks that email is in a valid format.
   if (!\Quanta\Common\Api::valid_email($form_state->getData('email'))) {

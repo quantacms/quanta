@@ -471,7 +471,10 @@ class FilesDb {
               '!folder' => $name,
               '!folds' => var_export($found_folders, 1),
             )
-          ));
+          ),
+          Message::MESSAGE_WARNING,
+          Message::MESSAGE_TYPE_LOG
+        );
       }
     }
 

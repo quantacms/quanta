@@ -141,30 +141,29 @@ class Localization {
     
     // This is triggered when there is an active "language switch" request
     // such as when a language switcher link is clicked.
-    if (isset($_GET['update_language'])) {
-      $update_language = $_GET['update_language'];
-    }
-    if ($update_language && !empty($update_language)) {
-      $lang = $_GET['update_language']; 
+    // Anything but an enabled language is ignored.
+    $requested = !empty($_GET['update_language']) && self::hasEnabledLanguage($env, $_GET['update_language']);
+    if ($requested) {
+      $lang = $_GET['update_language'];
     }
     $language = NodeFactory::load($env, $lang);
     if ($language->exists) {
       // Change the session's language if there is an explicit request to do so.
-      if (isset($_GET['update_language'])) {
-      	$_SESSION['language'] = $lang;
-      } 
+      if ($requested) {
+        $_SESSION['language'] = $lang;
+      }
 	
       // Setup the language.
       $env->setData('language', $lang);
 
       // TODO: deprecate or enhance.
       if (isset($_GET['notify'])){
-        new Message($env, 'Language switched to ' . $language->getTitle());
+        new Message($env, t('Language switched to @language', array('@language' => $language->getTitle())));
       }
     }
     else {
       // TODO: error should be more severe. We should never end in this state.
-      new Message($env, 'Error - this language is not enabled: ' . $lang);
+      new Message($env, t('Error - this language is not enabled: @language', array('@language' => $lang)));
     }
   }
 
@@ -175,7 +174,9 @@ class Localization {
    *   The translatable string.
    *
    * @param array $replace
-   *   An array of replacements to perform in the string.
+   *   An array of replacements to perform in the string. A value whose key
+   *   starts with @ is escaped: use it for anything a visitor or an editor
+   *   may have written. Other values may hold HTML and Qtags.
    *
    * @return string
    *   The translated string.
@@ -185,6 +186,9 @@ class Localization {
     foreach ($replace as $k => $replacement) {
       if ($replacement == NULL) {
         $replacement = '';
+      }
+      if (strpos($k, '@') === 0) {
+        $replacement = Api::request_text($replacement);
       }
       $string = str_replace($k, $replacement, $string);
     }
@@ -234,8 +238,8 @@ class Localization {
     }
     else{
       new Message($env,
-      t('Warning:You should add a language code to the language !language',
-        array('!language' => $lang)
+      t('Warning:You should add a language code to the language @language',
+        array('@language' => $lang)
       ),
       \Quanta\Common\Message::MESSAGE_WARNING
     );

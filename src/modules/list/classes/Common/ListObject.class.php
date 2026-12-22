@@ -208,9 +208,7 @@ abstract class ListObject extends DataContainer {
     if (!is_dir($this->path)) {
       // Attempt to run a list on an invalid node.
       $this->loaded = TRUE;
-      new Message($this->env, t('%node is not a valid page. Full path: %fullpath',
-        array('%node' => $this->node->getName(), '%fullpath' =>  $this->path)
-      ), \Quanta\Common\Message::MESSAGE_ERROR);
+      new Message($this->env, t('@node is not a valid page.', array('@node' => $this->node->getName())), \Quanta\Common\Message::MESSAGE_ERROR);
       return FALSE;
     }
 
@@ -448,11 +446,11 @@ abstract class ListObject extends DataContainer {
       $item = $items[$index];
     }
     else {
-      new Message($this->env, t('Undefined list index: !index while listing !node',
+      new Message($this->env, t('Undefined list index: @index while listing @node',
         array(
-          '!index' => $index,
-          '!node' => $this->getNode()->getName())),
-        MESSAGE_ERROR
+          '@index' => $index,
+          '@node' => $this->getNode()->getName())),
+        Message::MESSAGE_ERROR
       );
       $item = '';
     }

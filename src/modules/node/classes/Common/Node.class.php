@@ -430,7 +430,7 @@ class Node extends JSONDataContainer implements Cacheable {
     // }
     if (!$author->exists && $author->getName() != \Quanta\Common\User::USER_ANONYMOUS) {
       new Message($this->env,
-        t('User !author is not a valid user!', array('!author' => $this->getAuthor())),
+        t('User @author is not a valid user!', array('@author' => $this->getAuthor())),
         \Quanta\Common\Message::MESSAGE_WARNING
       );
       $valid = FALSE;
