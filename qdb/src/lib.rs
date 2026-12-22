@@ -722,8 +722,11 @@ fn rel_of(cfg: &Config, path: &Path) -> String {
 /// or writes there the kernel does not check.
 fn rec_path(cfg: &Config, rec: &shm::RecordView) -> Option<PathBuf> {
     let path = cfg.root.join(rec.rel_path());
-    if unsafe { libc::geteuid() } == 0 && path.canonicalize().ok()? != path {
-        return None;
+    if unsafe { libc::geteuid() } == 0 {
+        // A path that is gone leads nowhere; that is for the caller to notice.
+        if path.canonicalize().is_ok_and(|real| real != path) {
+            return None;
+        }
     }
     Some(path)
 }
