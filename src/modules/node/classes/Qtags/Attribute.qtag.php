@@ -70,7 +70,7 @@ class Attribute extends Qtag {
 
       // Node edit screen's temporary file upload directory.
       case 'tmp_files_dir':
-        $string = $node->getData('tmp_files_dir');
+        $string = $node->getTmpFilesDir();
         break;
 
       // Node's thumbnail file.
