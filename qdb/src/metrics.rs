@@ -296,12 +296,16 @@ fn now_unix() -> u64 {
 pub unsafe fn map_file(path: &Path, create: bool, writable: bool) -> io::Result<*mut Metrics> {
     let file = crate::own::open(
         path,
-        std::fs::OpenOptions::new().read(true).write(writable).create(create).mode(0o644),
+        std::fs::OpenOptions::new().read(true).write(writable).create(create).mode(0o600),
     )?;
     let fd = file.as_raw_fd();
     // Only ever extended: a longer file is not an arena, and cutting it off is
     // not for us to do. Any shorter one is a new arena, or one being made.
-    let len = file.metadata()?.len();
+    let meta = file.metadata()?;
+    if !crate::own::is_ours(&meta) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "somebody else's arena"));
+    }
+    let len = meta.len();
     if len > SIZE as u64 {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "not a metrics arena"));
     }

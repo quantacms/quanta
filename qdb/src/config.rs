@@ -99,11 +99,29 @@ pub fn build_with(ini_get: impl Fn(&str) -> Option<String>) -> Result<Config, St
     // Default home for derived data: <system tmp>/quanta_db/<hash of root>.
     let base = paths::derive_base(&root).map_err(|e| format!("cannot derive data dir: {e}"))?;
 
+    // Both default homes are in directories every user of the machine can write
+    // to. Refusing a home somebody else made leaves the caller without qdb, which
+    // it can do without: Quanta then reads the files itself.
+    let private = |dir: &Path| {
+        crate::own::private_dir(dir)
+            .map_err(|e| format!("cannot use {}: {e}", dir.display()))
+    };
+
     // The daemon and every PHP worker MUST compute the same default here, so
     // the preference test is existence-only (deterministic across users).
     let shm_dir = setting("quanta_db.shm_dir", "QUANTA_DB_SHM_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| paths::shm_dir(&base));
+        .map(PathBuf::from);
+    let shm_dir = match shm_dir {
+        Some(d) => d,
+        None => {
+            let d = paths::shm_dir(&base);
+            if d.starts_with(&base) {
+                private(&base)?;
+            }
+            private(&d)?;
+            d
+        }
+    };
     let socket_path = setting("quanta_db.socket_path", "QUANTA_DB_SOCKET_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|| paths::socket_path(&base));
@@ -163,6 +181,10 @@ pub fn build_with(ini_get: impl Fn(&str) -> Option<String>) -> Result<Config, St
         setting("quanta_db.zero_copy", "QUANTA_DB_ZERO_COPY").as_deref(),
         Some("off" | "0" | "false" | "no")
     );
+
+    if [&socket_path, &lock_dir, &trashbin_dir, &metrics_path].iter().any(|p| p.starts_with(&base)) {
+        private(&base)?;
+    }
 
     Ok(Config {
         root,

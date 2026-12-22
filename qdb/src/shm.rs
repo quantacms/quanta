@@ -23,6 +23,7 @@
 use std::ffi::CString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -665,31 +666,17 @@ impl SegmentReader {
     /// Open + validate a segment. Any mismatch is an error (caller falls back).
     pub fn open(dir: &Path, epoch: u64, root_hash: u64) -> io::Result<SegmentReader> {
         let path = segment_file(dir, epoch);
-        let cpath = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
-        let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
+        let file = crate::own::open(&path, std::fs::OpenOptions::new().read(true))?;
+        let meta = file.metadata()?;
+        if !crate::own::is_ours(&meta) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "somebody else's segment"));
         }
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        if unsafe { libc::fstat(fd, &mut st) } != 0 {
-            let e = io::Error::last_os_error();
-            unsafe { libc::close(fd) };
-            return Err(e);
-        }
-        let len = st.st_size as usize;
+        let len = meta.len() as usize;
         if len < HEADER_SIZE as usize {
-            unsafe { libc::close(fd) };
             return Err(io::Error::new(io::ErrorKind::InvalidData, "segment too small"));
         }
-        let ptr = match mmap_fd(fd, len, false) {
-            Ok(p) => p,
-            Err(e) => {
-                unsafe { libc::close(fd) };
-                return Err(e);
-            }
-        };
-        unsafe { libc::close(fd) };
+        let ptr = mmap_fd(file.as_raw_fd(), len, false)?;
+        drop(file);
 
         let r = {
             let h = unsafe { &*(ptr as *const SegHeader) };
@@ -921,7 +908,7 @@ impl SegmentWriter {
         // crashed daemon is removed first (it was never published as current).
         let _ = std::fs::remove_file(&path);
         let fd = unsafe {
-            libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_EXCL, 0o644)
+            libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_EXCL, 0o600)
         };
         if fd < 0 {
             return Err(io::Error::last_os_error());

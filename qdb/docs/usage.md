@@ -108,9 +108,24 @@ and lock files, metrics arena, node dirs and documents, trashbin dirs) has to
 stay usable by it. A PHP process running as root, a CLI started with `kubectl
 exec` for example, therefore creates each of these as the **owner of the
 directory it goes in**, using the Linux per-thread filesystem uid, not a chown
-afterwards. Opening, renaming and removing existing entries keep root's own
-rights. A lock file the site's user cannot open for writing, such as a root-owned
+afterwards. Its own files it also opens as that user, and not through a symbolic
+link. Renaming and removing existing entries keep root's own rights. A lock file the site's user cannot open for writing, such as a root-owned
 one left by an older build, is opened read-only: `flock` locks it all the same.
+
+### Who can read the runtime files
+
+The segment holds every document of the site, user records included, and the
+daemon and php-fpm believe what it says. So the default directories
+(`/dev/shm/quanta_db/<hash>` and `<tmp>/quanta_db/<hash>`) are open only to the
+user php-fpm and `qdbd` run as, which has to be the same one, and so are the
+files in them. `qdbstat` has to run as that user, or as root.
+
+When another user made one of these directories first, qdb is not used: `qdbd`
+exits with the name of the directory, Quanta reads the files itself, and writes
+are refused until the directory is gone. To rule that out on a machine with
+other users, give qdb directories of its own, with the settings above. Those are
+used as they are found: make them for that user alone, for example with
+systemd's `RuntimeDirectory=` and `RuntimeDirectoryMode=0700`.
 
 ### Container-level switches (not extension settings)
 

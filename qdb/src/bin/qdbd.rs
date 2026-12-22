@@ -1186,7 +1186,12 @@ fn main() {
     if let Some(dir) = d.cfg.socket_path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let listener = match UnixListener::bind(&d.cfg.socket_path) {
+    // The socket takes its mode from the umask, and whoever can connect can
+    // change the index.
+    let umask = unsafe { libc::umask(0o177) };
+    let bound = UnixListener::bind(&d.cfg.socket_path);
+    unsafe { libc::umask(umask) };
+    let listener = match bound {
         Ok(l) => l,
         Err(e) => {
             eprintln!("qdbd: cannot bind {}: {e}", d.cfg.socket_path.display());
