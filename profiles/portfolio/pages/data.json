@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Pages",
+  "teaser": "",
+  "body": "",
+  "author": "administrator",
+  "timestamp": 1752832800,
+  "status": "node-status-published",
+  "thumbnail": null,
+  "breadcrumb_exclude": 1
+}

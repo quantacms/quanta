@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Pale Field",
+  "teaser": "Brand identity, Packaging",
+  "body": "<p>Two botanical sodas, one shelf. A cream can pairs pear with thyme. Its green counterpart pairs lime with basil. We reversed the colors so a bartender can tell them apart from across the room.</p><p>We drew a set of contour lines that travel around the can. Line up a few and the hillside continues along the shelf.</p>",
+  "author": "administrator",
+  "timestamp": 1753092000,
+  "status": "node-status-published",
+  "thumbnail": "pale-field.jpg",
+  "files": [
+    "pale-field.jpg"
+  ]
+}
