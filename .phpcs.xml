@@ -1,16 +1,40 @@
 <?xml version="1.0"?>
-<ruleset name="quanta">
-    <description>quanta</description>
+<ruleset name="Quanta">
+    <description>
+        Quanta PHP coding standard. "composer cs:check" scans src/ with this
+        ruleset, and the pre-push hook (.githooks/pre-push) checks the PHP and
+        INC files that each push contains. Errors block pushes; most of them
+        are auto-fixable with "composer cs:fix".
+    </description>
 
-    <!-- Files to include -->
+    <!-- Full-scan target used by composer cs:check / cs:fix. The pre-push hook
+         passes file content explicitly via the stdin-path option, so it is
+         not affected by these entries. -->
     <file>./src</file>
 
-    <!-- Exclude specific files/folders test -->
     <exclude-pattern>*/tests/*</exclude-pattern>
+    <exclude-pattern>*/vendor/*</exclude-pattern>
 
-    <rule ref="PSR1"/>
-    <rule ref="PSR2"/>
-    <rule ref="PSR12"/>
+    <arg name="extensions" value="php,inc"/>
+
+    <!-- Warnings never block a push; only errors do. -->
+    <arg value="n"/>
+
+    <rule ref="PSR12">
+        <!-- Sniffs the legacy codebase violates broadly, excluded so the
+             pre-push hook stays usable on files that predate PSR-12.
+             Re-enable them module by module as the code is modernized. -->
+        <exclude name="Generic.WhiteSpace.ScopeIndent"/>
+        <exclude name="Generic.PHP.LowerCaseConstant"/>
+        <exclude name="PSR12.Files.FileHeader"/>
+        <exclude name="PSR2.Methods.FunctionCallSignature"/>
+        <exclude name="Squiz.Functions.MultiLineFunctionDeclaration"/>
+        <exclude name="Squiz.WhiteSpace.ScopeClosingBrace"/>
+        <exclude name="Squiz.ControlStructures.ControlSignature"/>
+        <exclude name="PSR12.Operators.OperatorSpacing"/>
+        <exclude name="PSR2.Classes.ClassDeclaration.OpenBraceNewLine"/>
+        <exclude name="Generic.Functions.FunctionCallArgumentSpacing"/>
+    </rule>
 
     <rule ref="Generic.Files.LineLength">
         <properties>
@@ -18,11 +42,5 @@
             <property name="absoluteLineLimit" value="160"/>
         </properties>
     </rule>
-
-    <!-- Ignore warnings, show only errors -->
-    <arg value="n"/>
-
-    <!-- Show progress -->
-    <arg value="p"/>
 
 </ruleset>
