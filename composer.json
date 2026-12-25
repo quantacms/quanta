@@ -14,10 +14,16 @@
         "squizlabs/php_codesniffer": "^3.0"
     },
     "scripts": {
+        "cs:check": "phpcs -d memory_limit=-1",
+        "cs:fix": "phpcbf -d memory_limit=-1",
         "post-install-cmd": [
             "git config core.hooksPath .githooks",
             "find ./sites -type d -name .git -exec dirname {} \\; | xargs -I {} rm -rf {}/.git/hooks",
             "find ./sites -type d -name .git -exec dirname {} \\; | xargs -I {} ln -s ../../../.githooks {}/.git/hooks "
         ]
+    },
+    "scripts-descriptions": {
+        "cs:check": "Run PHP_CodeSniffer over src/ using .phpcs.xml",
+        "cs:fix": "Auto-fix PHP_CodeSniffer violations where possible"
     }
 }

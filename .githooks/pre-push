@@ -1,5 +1,93 @@
 #!/bin/sh
+#
+# Quanta pre-push hook: blocks the push when a PHP or INC file it contains
+# fails the project PHPCS ruleset (.phpcs.xml).
+#
+# Enabled automatically by "composer install" (which runs
+# "git config core.hooksPath .githooks"). For an existing checkout run that
+# command once, or copy this file to .git/hooks/pre-push.
+#
+# Emergency bypass: git push --no-verify
 
-[ -f ./vendor/bin/phpcs ] && ./vendor/bin/phpcs -d memory_limit=-1 . || [ -f ../../vendor/bin/phpcs ] && ../../vendor/bin/phpcs -d memory_limit=-1 .
+set -u
 
+remote_name="${1:-origin}"
+zero=0000000000000000000000000000000000000000
+
+# This hook also runs from site checkouts (composer symlinks
+# sites/*/.git/hooks to this directory), so locate the Quanta root that
+# provides vendor/bin/phpcs and .phpcs.xml by walking up from the repo.
+repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+root=""
+for candidate in "$repo_root" "$repo_root/.." "$repo_root/../.."; do
+    if [ -f "$candidate/vendor/bin/phpcs" ] && [ -f "$candidate/.phpcs.xml" ]; then
+        root=$(cd "$candidate" 2>/dev/null && pwd) && break
+    fi
+done
+
+if [ -z "$root" ]; then
+    echo "Quanta pre-push: vendor/bin/phpcs not found." >&2
+    echo "Run 'composer install' first, or bypass once with: git push --no-verify" >&2
+    exit 1
+fi
+
+phpcs="$root/vendor/bin/phpcs"
+ruleset="$root/.phpcs.xml"
+status=0
+checked=0
+
+# git feeds one line per pushed ref: <local_ref> <local_sha> <remote_ref> <remote_sha>
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # Deleting a remote ref pushes no content.
+    [ "$local_sha" = "$zero" ] && continue
+
+    if [ "$remote_sha" = "$zero" ]; then
+        # New remote branch: find the closest existing base to diff against.
+        base=""
+        for candidate in \
+            "refs/remotes/$remote_name/master" \
+            "refs/remotes/$remote_name/main" \
+            "refs/remotes/upstream/master" \
+            "refs/remotes/upstream/main"
+        do
+            if git rev-parse --verify --quiet "$candidate" >/dev/null 2>&1; then
+                base=$(git merge-base "$local_sha" "$candidate")
+                break
+            fi
+        done
+        if [ -z "$base" ]; then
+            echo "Quanta pre-push: no base found for $local_ref, skipping PHPCS check." >&2
+            continue
+        fi
+    else
+        base="$remote_sha"
+    fi
+
+    files=$(git diff --name-only --diff-filter=ACMR "$base" "$local_sha" -- '*.php' '*.inc')
+
+    # Check the blob content of each changed file at the tip being pushed,
+    # not the working tree, so a dirty checkout cannot mask real violations.
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        checked=$((checked + 1))
+        if ! git show "$local_sha:$file" 2>/dev/null |
+            "$phpcs" --standard="$ruleset" --stdin-path="$file" \
+                -d memory_limit=-1 --no-colors
+        then
+            echo "Quanta pre-push: PHPCS failed for $file" >&2
+            echo "  Auto-fix what you can with: composer cs:fix" >&2
+            echo "  Full check: composer cs:check  |  Bypass once: git push --no-verify" >&2
+            status=1
+        fi
+    done <<EOF
+$files
+EOF
+done
+
+if [ "$status" -ne 0 ]; then
+    echo "Quanta pre-push: push blocked (PHP code style errors)." >&2
+    exit 1
+fi
+
+[ "$checked" -gt 0 ] && echo "Quanta pre-push: $checked PHP file(s) passed PHPCS."
 exit 0

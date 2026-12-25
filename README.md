@@ -198,6 +198,26 @@ and start customizing it.
 Detailed information about Quanta's installation process is available on the website: https://www.quanta.org/installation-instructions/
 
 
+Code style and pre-push hook
+-----------------
+Quanta checks PHP code style with [PHP_CodeSniffer](https://github.com/PHPCSStandards/PHP_CodeSniffer)
+using the ruleset in `.phpcs.xml`. In addition, `composer install` activates the
+`.githooks/pre-push` git hook, which runs PHPCS on the PHP and INC files your
+push contains and blocks the push when they contain style errors:
+
+```bash
+composer cs:check     # full scan of src/
+composer cs:fix       # auto-fix violations where possible
+sh tests/pre-push.sh  # end-to-end test of the hook
+git push --no-verify  # emergency bypass for the hook
+```
+
+The hook checks the content you are actually pushing (not your working tree),
+so a dirty checkout cannot hide violations, and it only checks the files your
+push changes. The ruleset is deliberately tuned for the existing codebase —
+see the comments in `.phpcs.xml`.
+
+
 Customization
 -----------------
 Once you have, you can start: 
