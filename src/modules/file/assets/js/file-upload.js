@@ -1,18 +1,16 @@
 var hasMultipleAttribute= true;
-var files = [];
-$(function () {
-  if (!($('.upload-files').length)) { return; }
-  
-  $('.drop a').click(function () {
-     // Simulate a click on the file input button
-    // to show the file browser dialog
-    $(this).parent().find('input').click();
-  });
-  // Initialize the jQuery File Upload plugin
-  $('.upload-files').fileupload({
+function bindFileInput() {
+  var widget = $(this);
+  if (widget.data('blueimp-fileupload')) return;
 
-    // This element will accept file drag/drop uploading
-    dropZone: $(this).find('.drop'),
+  var files = [];
+  widget.data('shadowUploads', files);
+  widget.find('.drop a').on('click', function () {
+    widget.find('input[type="file"]').trigger('click');
+  });
+  widget.fileupload({
+    dropZone: widget.find('.drop'),
+    dataType: 'json',
 
     // This function is called when a file is added to the queue;
     // either via the browse button, or via drag/drop:
@@ -31,11 +29,18 @@ $(function () {
           return new File([file], newName, { type: file.type });
         }
       });
-      var tmp_files_dir = ($('#tmp_files_dir').val());
+      // The default transport serializes the whole form. A bare INPUT has
+      // no form, and a shared form can have several different directories.
+      var tmp_files_dir = widget.prev('input[name="tmp_upload_dir"]').val();
+      if (!tmp_files_dir && widget.closest('.shadow-content').length) {
+        tmp_files_dir = $('#tmp_files_dir').val();
+      }
+      data.formData = [{name: 'tmp_upload_dir', value: tmp_files_dir}];
+      data.url = window.location.pathname;
       // Access the file input element
       var fileInputElement = $(this).find('input[type="file"]').get(0);
       // Check if the file input has the 'multiple' attribute
-      hasMultipleAttribute = fileInputElement.hasAttribute('multiple');
+      const hasMultipleAttribute = fileInputElement.hasAttribute('multiple');
       
       var file = data.files[0];
       // Check max_file_size attribute (or default 12 MB)
@@ -64,7 +69,7 @@ $(function () {
         // Create an image element to check dimensions
         var img = new Image();
         img.src = URL.createObjectURL(file);
-        elementContext = $(this);
+        const elementContext = $(this);
         img.onload = function () {
           if (minResolutionAttr && (img.width < minWidth || img.height < minHeight)) {
             $('#min-resolution-error-message').show();
@@ -84,6 +89,10 @@ $(function () {
 
     progress: function (e, data) {
       var progress = parseInt(data.loaded / data.total * 100, 10);
+      if (data.context.hasClass('page-upload')) {
+        data.context.find('progress').val(progress);
+        return;
+      }
       var red = 200 - (progress * 2);
       var green = (progress * 2);
       data.context.find('input').val(progress).css('width', progress + '%').css('background', 'rgb(' + red + ',' + green + ',0)').change();
@@ -102,6 +111,11 @@ $(function () {
   });
 
   function handleFileUpload(data, tmp_files_dir, hasMultipleAttribute, elementContext) {
+    if (!elementContext.closest('.shadow-content').length) {
+      submitPageUpload(data, tmp_files_dir, hasMultipleAttribute);
+      return;
+    }
+
     // TODO: should use a normal QTAG.
     var tpl = $('' +
       '<li class="working file-list-item list-item-file_admin">' +
@@ -139,27 +153,38 @@ $(function () {
     var jqXHR = data.submit();
   }
 
-  // Prevent the default action when a file is dropped on the window
-  $(document).on('drop dragover', function (e) {
-    e.preventDefault();
-  });
+  // A plain INPUT needs neither a Shadow nor a separate FILES_ADMIN list.
+  function submitPageUpload(data, directory, multiple) {
+    var list = widget.next('ul.upload-results');
+    if (!list.length) {
+      list = $('<ul>', {class: 'upload-results', 'aria-live': 'polite'}).insertAfter(widget);
+    }
+    if (!multiple) list.empty();
+    var name = data.files[0].name;
+    var row = $('<li>', {class: 'page-upload', text: name}).appendTo(list);
+    $('<progress>', {max: 100, value: 0}).appendTo(row);
+    data.context = row;
 
-  // Helper function that formats the file sizes
-  function formatFileSize(bytes) {
-    if (typeof bytes !== 'number') {
-      return '';
+    function failed() {
+      row.addClass('error').text(name + ' (upload failed)');
     }
 
-    if (bytes >= 1000000000) {
-      return (bytes / 1000000000).toFixed(2) + ' GB';
-    }
-
-    if (bytes >= 1000000) {
-      return (bytes / 1000000).toFixed(2) + ' MB';
-    }
-    return (bytes / 1000).toFixed(2) + ' KB';
+    // FileObject::checkUploads can report a rejected file with HTTP 200.
+    data.submit().done(function (result) {
+      if (!result || result.status !== 'success') return failed();
+      row.empty();
+      $('<a>', {
+        href: '/tmp/' + encodeURIComponent(directory) + '/' + encodeURIComponent(name),
+        text: name, target: '_blank', rel: 'noopener'
+      }).appendTo(row);
+      var field = widget.find('input[type="file"]').attr('name') || widget.closest('form').attr('id');
+      $('<input>', {type: 'hidden', name: 'uploaded_file-' + field + '-' + name, value: name}).appendTo(row);
+    }).fail(failed);
   }
+}
 
+$(document).on('drop dragover', function (e) {
+  e.preventDefault();
 });
 
 
@@ -258,7 +283,8 @@ var refreshThumbnail = function () {
 }
 
 
-$(document).bind('refresh', function () {
+$(document).on('refresh.quantaFile', function () {
+  $('.upload-files').has('input[type="file"]').each(bindFileInput);
   $('.list-item-file_admin').each(function () {
         refreshFileActions($(this),$(this).parent().hasClass('just-view'), $(this).parent().hasClass('delete-action'), $(this).parent().hasClass('thumbnail-action'));
         refreshThumbnail();
@@ -319,6 +345,9 @@ $(document).bind('shadow_save', function () {
       shadowConfirmClose = confirm('Upload of files still in progress. Are you sure you want to save?');
     }
   });
+  var files = $('.shadow-content .upload-files').map(function () {
+    return $(this).data('shadowUploads');
+  }).get();
   if(files.length){
      // Dispatch a custom event when the form submission
     var event = new CustomEvent('fileSubmission', {
