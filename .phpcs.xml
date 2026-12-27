@@ -1,9 +1,10 @@
 <?xml version="1.0"?>
 <ruleset name="quanta">
-    <description>quanta</description>
+    <description>Quanta PHP source and include files</description>
 
     <!-- Files to include -->
     <file>./src</file>
+    <arg name="extensions" value="php,inc"/>
 
     <!-- Exclude specific files/folders test -->
     <exclude-pattern>*/tests/*</exclude-pattern>

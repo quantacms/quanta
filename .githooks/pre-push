@@ -1,5 +1,6 @@
 #!/bin/sh
+set -eu
 
-[ -f ./vendor/bin/phpcs ] && ./vendor/bin/phpcs -d memory_limit=-1 . || [ -f ../../vendor/bin/phpcs ] && ../../vendor/bin/phpcs -d memory_limit=-1 .
-
-exit 0
+# Site repositories may symlink their hooks directory to Quanta's hooks.
+hooks=$(CDPATH= cd -P "$(dirname "$0")" && pwd -P)
+exec php "$hooks/phpcs-push.php" "$@"
