@@ -151,19 +151,10 @@ class FileList extends ListObject {
    *   The file to be added.
    */
   public function addItem($file) {
-    $node_files = array();
-
-    if (($this->getNode()->getAttributeJSON($this->filefield)==NULL) || empty($this->getNode()->getAttributeJSON($this->filefield))) {
-	    $node_files = array();
-    }
-    elseif (!is_array($this->getNode()->getAttributeJSON($this->filefield))) {
-      $node_files = array($this->getNode()->getAttributeJSON($this->filefield));
-      $node_files = array_flip($node_files);
-    }
-
     // The "files" filefield is used in the standard Quanta files, containing all uploaded files in the folder.
-    // For other file inputs, filter files by those that have been uploaded through that specific input.
-    if (($this->filefield == self::DEFAULT_FILE_FIELD) || isset($node_files[$file->getPath()])) {
+    // Named slots may contain either a single filename or an ordered list of them.
+    if ($this->filefield === self::DEFAULT_FILE_FIELD ||
+      in_array($file->getPath(), (array) $this->getNode()->getAttributeJSON($this->filefield, FALSE), TRUE)) {
       $this->items[] = $file;
     }
 
