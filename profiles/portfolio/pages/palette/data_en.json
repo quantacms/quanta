@@ -1,0 +1,15 @@
+{
+  "title": "Site colors",
+  "teaser": "harbor",
+  "body": "<p>Choose a color preset from the studio menu.</p>",
+  "author": "administrator",
+  "timestamp": 1741564800,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "admin",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": []
+}

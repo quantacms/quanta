@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="[LANGUAGE]">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>[TITLE] | Motion studio</title>
+  [CSS|runlast]
+  [CSS|runlast|external:/assets/css/screening.css]
+</head>
+<body class="studio [BODY_CLASSES]">
+  <a href="#main" class="skip">Skip to main content</a>
+  [MESSAGES]
+  <div class="frame">
+    <header class="mast">
+      <div class="wordmark">[LINK:home]</div>
+      <nav aria-label="Main">[LINK:work][LINK:about][LINK:services][LINK:partners][LINK:blog][LINK:contact]</nav>
+    </header>
+    <div class="tools">[EDIT|title=Edit page|language=en|widget=tabs|components=node_edit,node_metadata,node_status,node_form][ADD|title=New project|language=en|widget=tabs|components=node_edit,reel_form,node_status,node_form:work][ADD|title=New post|language=en|widget=tabs|components=node_edit,node_status,node_form:blog][EDIT|title=Site colors|widget=single|language=en|components=palette_form,node_form:palette]</div>
+    [MAIN|id=main]
+    <footer class="credits">[LINK|title=Send us a brief:contact][LOGIN]</footer>
+  </div>
+  [JS|runlast]
+</body>
+</html>

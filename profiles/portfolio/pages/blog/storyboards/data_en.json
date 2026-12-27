@@ -1,0 +1,15 @@
+{
+  "title": "How many frames make a storyboard?",
+  "teaser": "We pin three drawings to the wall before opening the animation timeline.",
+  "body": "<p>The first drawing sets the scale. The last tells us where the eye should land. We put the third at the moment when the direction of movement changes.</p><p>For [LINK:current], that moment was the first lift of an ivory key. Everything before it prepared the eye for the change.</p>",
+  "author": "administrator",
+  "timestamp": 1750723200,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": []
+}

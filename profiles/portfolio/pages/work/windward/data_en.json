@@ -1,0 +1,17 @@
+{
+  "title": "Windward",
+  "teaser": "A poster for an open-air screening",
+  "body": "<p>A white sail cuts across two overlapping blue crescents. The letters of Windward sit low on the page, just above the waterline.</p><h2>Daylight projection</h2><p>We made a paper companion to a programme of sailing films. A deep cobalt ink keeps the lettering legible in the last stretch of daylight before the screen comes on.</p>",
+  "author": "administrator",
+  "timestamp": 1749168000,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "windward.svg"
+  ]
+}
