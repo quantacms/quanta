@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" role="img">
+  <title>A lit bakery window before dawn</title>
+  <defs>
+    <linearGradient id="lit" x2="0" y2="1">
+      <stop stop-color="#ff935c"/><stop offset=".7" stop-color="#ffdf79"/>
+    </linearGradient>
+    <g id="loaf">
+      <path fill="#ba4840" d="M0 62Q-12 4 64 2q74-1 68 60z"/>
+      <path fill="#f4803e" d="M0 51Q-4 0 66 0q56 0 66 51z"/>
+      <path fill="#ffe38a" d="M22 41Q17 9 45 3L32 39zm31-5Q43 7 65 0l-2 36zm29 1L80 1q19 6 13 38z"/>
+    </g>
+    <g id="lamp">
+      <path stroke="#282257" stroke-width="6" d="M0 0v197"/>
+      <circle cy="202" r="29" fill="#fff7bd"/><path fill="#282257" d="M-65 200q65-95 130 0z"/>
+    </g>
+  </defs>
+  <path fill="#3b3371" d="M0 0h960v660H0z"/>
+  <path fill="#5a4a94" d="M0 21h960v53H0zm0 61h960v42H0zm0 55h960v42H0zM0 255h960v45H0zm0 51h960v40H0zm0 51h960v39H0z"/>
+  <path fill="#171d47" d="M100 113h760v467H100z"/>
+  <path fill="url(#lit)" d="M125 137h479v324H125zm506 0h204v441H631z"/>
+  <use href="#lamp" x="282" y="58"/><use href="#lamp" x="729" y="6"/>
+  <path fill="#af473f" d="M653 347h163v186H653zM125 348h479v14H125z"/>
+  <path fill="#fff2b2" d="M672 370h126v36H672zm0 46h126v39H672zm0 50h126v37H672z"/>
+  <use href="#loaf" x="147" y="395"/><use href="#loaf" x="295" y="395"/><use href="#loaf" x="443" y="395"/>
+  <g transform="translate(442 249) scale(.69)">
+    <use href="#loaf" x="57"/><use href="#loaf" y="77"/><use href="#loaf" x="120" y="77"/>
+  </g>
+  <path fill="#23214d" d="M639 315h45v16h-45zM350 201h18v278h-18zm-262 264h526v24H88zm49 42h436v47H137z"/>
+  <path fill="#fa9473" d="M75 485h540v10H75zM126 40h711v29H126z"/>
+  <path fill="#fa705f" d="M94 82h776l48 87v26q-46 58-91 0-46 58-97 0-47 58-96 0-45 58-95 0-47 58-96 0-47 58-97 0-48 58-95 0-47 58-97 0-43 58-94 0v-26Z"/>
+  <path fill="#ffeaa0" d="M173 82h85l-7 113q-48 58-97 0zm174 0h87l9 113q-47 58-97 0zm174 0h85l28 113q-45 58-95 0zm175 0h86l45 113q-46 58-97 0z"/>
+  <path fill="#9f3954" d="M60 169h858v6H60z"/>
+  <path fill="#26204f" d="M0 566h960v94H0z"/>
+  <path fill="#ee7764" d="M631 566h204l106 94H428z"/>
+  <path fill="#53386e" d="m0 606 960-6v5L0 614zm0 42 960-13v5L0 659z"/>
+  <path fill="#272051" d="M200 570h96l12-167q-10-40-28-43c21-44-13-85-38-55q-23 29-2 52-29 7-34 56zm27-253q21-43 62-8l2 9z"/>
+  <path fill="#ff795f" d="M213 386q27-26 75-13l-2 14q-42-11-74 14z"/>
+  <path stroke="#28214e" stroke-width="16" d="M230 548v61m46-66v66m32-174 25 41"/>
+  <path fill="#cd684b" d="m309 471 97-7-12 51-71 5z"/>
+  <path fill="#fff0b0" d="m299 468 117-11-23 28-35-13-31 23z"/>
+</svg>

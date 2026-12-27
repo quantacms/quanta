@@ -1,0 +1,17 @@
+{
+  "title": "The last tram over the river",
+  "teaser": "For ninety seconds between two stops, the windows fill with a second city, upside down in the water.",
+  "body": "<p>I nearly missed it. The driver had already turned the key that folds the doors shut when she saw me running down the ramp. One door opened again.</p><p>“Which side for the view?” I asked. She pointed at the empty seat behind her.</p><h2>Halfway across</h2><p>From my seat I could see each light on the opposite bank twice. A restaurant sign wrote itself backwards across the river. The clock on the customs house had two minute hands moving in opposite directions.</p><p>Then a tug went by. The neat rows of windows came apart in long yellow ribbons. By the time we reached the next stop, the second city had put itself back together.</p><p>On the way out I noticed a tiny mirror taped to the corner of the windscreen. The driver had a view of the river too.</p>",
+  "author": "administrator",
+  "timestamp": 1761609600,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "river.svg"
+  ]
+}

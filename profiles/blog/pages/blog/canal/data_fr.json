@@ -1,0 +1,17 @@
+{
+  "title": "L’heure bleue du canal",
+  "teaser": "L’éclusier a un nom pour l’instant où l’eau et le ciel prennent exactement la même teinte.",
+  "body": "<p>L’éclusier appelle ça la minute perdue. Il replie sa chaise et nous montons sur la passerelle, face à l’ouest.</p><p>Au début, je peux suivre du doigt la ligne qui marque le bout du canal. Puis la dernière péniche entre dans l’écluse et la ligne disparaît. Les réverbères du chemin de halage ont l’air de flotter.</p><h2>Encore un trait</h2><p>Je pose mon crayon et je compte jusqu’à soixante. Avant même d’arriver à quarante, je vois l’eau s’assombrir.</p><p>Sur mon croquis, l’éclusier trace un petit trait entre deux lampes. « C’est là qu’elle était », dit-il.</p>",
+  "author": "administrator",
+  "timestamp": 1756425600,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "canal.svg"
+  ]
+}

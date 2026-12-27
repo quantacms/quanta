@@ -1,0 +1,17 @@
+{
+  "title": "Le dernier tram sur le fleuve",
+  "teaser": "Pendant les quatre-vingt-dix secondes du trajet entre deux arrêts, une seconde ville apparaît à la fenêtre, renversée dans l’eau.",
+  "body": "<p>J’ai bien failli le manquer. La conductrice avait déjà tourné la clé des portes quand elle m’a vu courir sur la rampe. Une porte s’est rouverte.</p><p>« De quel côté est la vue ? » Elle m’a montré le siège vide derrière elle.</p><h2>Au milieu du pont</h2><p>De ma place, je voyais en double chaque lumière de la rive opposée. L’enseigne d’un restaurant s’écrivait à l’envers sur le fleuve. L’horloge de la douane avait deux grandes aiguilles qui tournaient en sens contraire.</p><p>Un remorqueur est passé. Les rangées de fenêtres se sont défaites en longs rubans jaunes. À l’arrêt suivant, la seconde ville était déjà reconstruite.</p><p>En descendant, j’ai remarqué un tout petit miroir collé au coin du pare-brise. La conductrice aussi avait vue sur le fleuve.</p>",
+  "author": "administrator",
+  "timestamp": 1761609600,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "river.svg"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "title": "Bread before daybreak",
+  "teaser": "An open door, four sacks of flour and a queue that starts long before the lights come on.",
+  "body": "<p>At half past four the street is quiet enough to hear someone sweeping flour off a table. I follow the sound around the corner to the side door of the bakery.</p><p>Three people are already waiting. The woman at the front has a basket lined with a checked tea towel. Behind her, two men in blue overalls share a newspaper.</p><h2>The first batch</h2><p>The baker rolls out a rack of bread and we all take a small step forward. I sketch the loaves as quickly as I can. By the time I get to the bottom shelf it is empty.</p><p>The woman with the basket tears her loaf in two and hands me the heel. It leaves a round grease mark on the paper. I draw the sun around it.</p>",
+  "author": "administrator",
+  "timestamp": 1758931200,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "bakery.svg"
+  ]
+}

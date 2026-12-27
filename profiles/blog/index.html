@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="[LANGUAGE]">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>[TITLE] · [TEASER:home]</title>
+  [CSS|runlast]
+  [CSS|runlast|external:/assets/css/tram.css]
+</head>
+<body class="tram [BODY_CLASSES]">
+  <a class="skip" href="#main">[TRAM_LANGUAGE|skip]</a>
+  [MESSAGES]
+  <div class="edition">
+    <header class="mast">
+      <div class="imprint">[LINK:home]<span>[TEASER:home]</span></div>
+      <nav>[LINK:blog][LINK:about][TRAM_LANGUAGE]</nav>
+    </header>
+    <div class="desk">[EDIT|title=Edit page|language=[LANGUAGE]|widget=tabs|components=node_edit,tram_date,file_form,node_status,node_form][ADD|title=New post|language=[LANGUAGE]|widget=tabs|components=node_edit,file_form,node_status,node_form:blog][TRAM_LANGUAGE|editor]</div>
+    [MAIN|id=main]
+    <footer class="colophon">[LINK:home][LINK:blog][LOGIN]</footer>
+  </div>
+  [JS|runlast]
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "title": "The blue hour by the canal",
+  "teaser": "The lock keeper has a name for the moment when the water and the sky turn exactly the same shade.",
+  "body": "<p>The lock keeper calls it the missing minute. He folds up his chair and we stand on the footbridge facing west.</p><p>At first I can trace the far end of the canal with a finger. Then the last barge noses into the lock and the line disappears. The lamps on the towpath look as if they float in the air.</p><h2>One more line</h2><p>I put the pencil down and count to sixty. Before I reach forty the water is already darker than the sky.</p><p>On my sketch, the lock keeper draws a small horizontal line between two lamps. “That’s where it was,” he says.</p>",
+  "author": "administrator",
+  "timestamp": 1756425600,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "canal.svg"
+  ]
+}
