@@ -1,0 +1,9 @@
+<div class="inline-files">
+    [FORM|name={SHADOW:file_field}:
+        [INPUT|type=file|plugin=drop{FILE_OPTIONS}|name={SHADOW:file_field}:{SHADOW:file_field}]
+        [INPUT|type=hidden|name=inline_file_field|value={SHADOW:file_field}:{SHADOW:file_field}]
+    ]
+    <p role="alert" class="inline-file-error" hidden>[TEXT:Upload failed. Choose another file or try again.]</p>
+    <p role="status" class="inline-file-wait" hidden>[TEXT:Waiting for the upload to finish.]</p>
+    [FILES_ADMIN|class=just-view|file_field={SHADOW:file_field}|sort=weight|asc]
+</div>

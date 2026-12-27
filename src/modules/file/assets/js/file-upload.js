@@ -50,6 +50,14 @@ $(function () {
         }
         return;
       }
+      const inline = $(this).closest('.inline-files');
+      if (inline.length) {
+        if (!hasMultipleAttribute && inline.find('.working').length) {
+          return;
+        }
+        data.inlinePanel = inline;
+        inline.find('.inline-file-error').prop('hidden', true);
+      }
       var minResolutionAttr = fileInputElement.getAttribute('data-min_resolution');
       
       var maxResolutionAttr = fileInputElement.getAttribute('data-max_resolution');      
@@ -86,20 +94,54 @@ $(function () {
       var progress = parseInt(data.loaded / data.total * 100, 10);
       var red = 200 - (progress * 2);
       var green = (progress * 2);
-      data.context.find('input').val(progress).css('width', progress + '%').css('background', 'rgb(' + red + ',' + green + ',0)').change();
+      data.context.find('.progress-wrapper input').val(progress).css('width', progress + '%').css('background', 'rgb(' + red + ',' + green + ',0)').change();
 
-      if (progress == 100) {
+      // 100% means the request body arrived. PHP can still reject the upload.
+      if (progress == 100 && !data.inlinePanel) {
         data.context.removeClass('working');
         data.context.find('.progress-wrapper').hide();
         $(document).trigger('refresh');
       }
     },
 
+    done: function (e, data) {
+      if (!data.inlinePanel) { return; }
+      let result = data.result;
+      if (typeof result === 'string') {
+        try { result = JSON.parse(result); }
+        catch (error) { result = null; }
+      }
+      if (!result || result.status !== 'success') {
+        rejectInlineFile(data);
+        return;
+      }
+      if (!data.inlinePanel.find('input[type=file]').prop('multiple')) {
+        data.context.siblings().remove();
+        files.length = 0;
+      } else {
+        data.context.prepend('<span class="sort-handle"></span>');
+      }
+      data.context.removeClass('working').find('.progress-wrapper').remove();
+      files.push(data.files[0]);
+      data.inlinePanel.find('.inline-file-wait').prop('hidden', !data.inlinePanel.find('.working').length);
+      $(document).trigger('refresh');
+    },
+
     fail: function (e, data) {
+      if (data.inlinePanel) {
+        rejectInlineFile(data);
+        return;
+      }
       data.context.addClass('error');
     }
 
   });
+
+  function rejectInlineFile(data) {
+    data.context.remove();
+    data.inlinePanel.find('.inline-file-error').prop('hidden', false);
+    data.inlinePanel.find('.inline-file-wait').prop('hidden', !data.inlinePanel.find('.working').length);
+  }
 
   function handleFileUpload(data, tmp_files_dir, hasMultipleAttribute, elementContext) {
     // TODO: should use a normal QTAG.
@@ -107,13 +149,23 @@ $(function () {
       '<li class="working file-list-item list-item-file_admin">' +
       '<span class="file-link-item">' +
       '<span class="file-preview"></span>' +
-      '<a class="file-link" target="_blank" data-filenew="true" data-filename="' + (data.files[0].name) + '" href="/tmp/' + tmp_files_dir + '/' + (data.files[0].name) + '">' + (data.files[0].name) + "</a>" +
+      '<a class="file-link" target="_blank" data-filenew="true"></a>' +
       '</span>' +
       '<span class="progress-wrapper">' +
       '<input type="text" value="0" data-width="20" data-height="20" />' +
       '</span>' +
       '<span class="file-qtag"></span>' +
       '</li>');
+    var name = data.files[0].name;
+    tpl.find('.file-link').attr({
+      'data-filename': name,
+      href: '/tmp/' + tmp_files_dir + '/' + encodeURIComponent(name)
+    }).text(name);
+    if (data.inlinePanel) {
+      // Keep the previous row visible until the server confirms its replacement.
+      hasMultipleAttribute = true;
+      data.inlinePanel.find('.inline-file-wait').prop('hidden', false);
+    }
 
     var ul = $(elementContext).closest('.shadow-content').find('ul.list');
 
@@ -132,7 +184,7 @@ $(function () {
       });
     });
 
-    if (data.files?.length) {
+    if (!data.inlinePanel && data.files?.length) {
       files.push(data.files[data.files.length - 1]);
     }
 
@@ -260,6 +312,17 @@ var refreshThumbnail = function () {
 
 $(document).bind('refresh', function () {
   $('.list-item-file_admin').each(function () {
+    const fileElement = $(this);
+    const inline = fileElement.closest('.inline-files');
+    if (inline.length) {
+      if (!fileElement.hasClass('working') && !fileElement.children('.file-name').length) {
+        const name = fileElement.find('.file-link').attr('data-filename');
+        const field = inline.find('input[name=inline_file_field]').val();
+        $('<input>', {type: 'hidden', class: 'file-name', name: 'uploaded_file-' + field + '-' + name, value: name})
+          .prependTo(fileElement);
+      }
+      return;
+    }
         refreshFileActions($(this),$(this).parent().hasClass('just-view'), $(this).parent().hasClass('delete-action'), $(this).parent().hasClass('thumbnail-action'));
         refreshThumbnail();
     
@@ -314,6 +377,10 @@ function imageToggleZoom() {
   }
 }
 $(document).bind('shadow_save', function () {
+  if ($('.inline-files .working').length) {
+    shadowConfirmClose = false;
+    return;
+  }
   $('.progressBar').each(function () {
     if ($(this).val() != 100) {
       shadowConfirmClose = confirm('Upload of files still in progress. Are you sure you want to save?');

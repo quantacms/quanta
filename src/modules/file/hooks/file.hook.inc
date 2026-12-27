@@ -27,6 +27,81 @@ function file_shadow_simple_file_form(Environment $env, array $vars) {
 }
 
 /**
+ * Inline editors can change only these file slots. TRUE means an ordered list.
+ */
+const INLINE_FILE_FIELDS = ['thumbnail' => FALSE, 'avatar' => FALSE, 'gallery' => TRUE, 'files' => TRUE];
+
+/**
+ * A single-panel EDIT link, paired with node_form for the normal save action.
+ * [EDIT|widget=single|components=inline_file_form,node_form|file_field=avatar|title=Replace avatar:home]
+ * Use thumbnail for a cover image, or gallery for several ordered attachments.
+ */
+function file_shadow_inline_file_form(Environment $env, array $vars) {
+  $shadow = $vars['shadow'];
+  $field = $shadow->getData('file_field');
+  if (!is_string($field) || !isset(INLINE_FILE_FIELDS[$field]) || !$shadow->mayManageNode(Node::NODE_ACTION_EDIT)) {
+    return;
+  }
+  $options = INLINE_FILE_FIELDS[$field] ? '' : '|single';
+  if ($field !== 'thumbnail') {
+    $options .= '|not-thumbnail';
+  }
+  $form = file_get_contents($env->getModulePath('file') . '/tpl/inline_upload_form.html');
+  $shadow->setData('without_redirect', '1');
+  $shadow->setTitle(INLINE_FILE_FIELDS[$field] ? '[TEXT:Manage files]' : '[TEXT:Replace file]');
+  $shadow->addTab('manage files', str_replace('{FILE_OPTIONS}', $options, $form), 2);
+}
+
+/**
+ * Save only confirmed uploads from this node's staging directory. Existing rows
+ * express the requested order, so appending them all again duplicates a gallery.
+ */
+function file_save_inline_field(Environment $env, Node $node, array $data) {
+  // A different editor of the same node may have files in this staging area.
+  $node->setData('inline_uploads', []);
+  $field = $data['inline_file_field'];
+  if (!is_string($field) || !isset(INLINE_FILE_FIELDS[$field])) {
+    return;
+  }
+  $multiple = INLINE_FILE_FIELDS[$field];
+  $previous = (array) $node->getAttributeJSON($field, FALSE);
+  $directory = $node->getData('tmp_files_dir');
+  $path = FileObject::uploadDirIsFor($env, $directory, $node) && FileObject::canUploadTo($env, $directory)
+    ? FileObject::uploadDirPath($env, $directory) : NULL;
+  $prefix = 'uploaded_file-' . $field . '-';
+  $ordered = [];
+  $uploads = [];
+  foreach (array_keys($data) as $key) {
+    if (!str_starts_with($key, $prefix)) {
+      continue;
+    }
+    $file = substr($key, strlen($prefix));
+    if ($multiple && in_array($file, $previous, TRUE)) {
+      $ordered[] = $file;
+    }
+    elseif ($path !== NULL && !is_link($path) && $file !== '' && basename($file) === $file &&
+      is_file($path . '/' . $file) && !is_link($path . '/' . $file)) {
+      $uploads[] = $file;
+      $ordered[] = Api::normalizeFilePath($file);
+    }
+  }
+  if (!$ordered) {
+    return;
+  }
+  $node->setData('inline_uploads', $multiple ? $uploads : array_slice($uploads, -1));
+  if ($multiple) {
+    // A file absent from the view (e.g. not available for preview) is not a deletion.
+    $node->setAttributeJSON($field, array_values(array_unique(array_merge($ordered, $previous))));
+  }
+  elseif ($field === 'thumbnail') {
+    $node->setThumbnail(end($ordered));
+  }
+  else {
+    $node->setAttributeJSON($field, end($ordered));
+  }
+}
+
+/**
  * Implements hook_load_includes().
  *
  * @param Environment $env
@@ -114,6 +189,10 @@ function file_node_presave(Environment $env, array $vars) {
   /** @var Node $node */
   $node = $vars['node'];
   $data = $vars['data'];
+  if (isset($data['inline_file_field'])) {
+    file_save_inline_field($env, $node, $data);
+    return;
+  }
   $set_auto_thumbnail = isset($data['set_auto_thumbnail']) && $data['set_auto_thumbnail'] ? true : false;
 
   $uploaded_files = [];
@@ -173,6 +252,10 @@ function file_node_after_save(Environment $env, array &$vars) {
   $tmp_dir = FileObject::uploadDirPath($env, $tmp_dir_name);
   if (is_dir($tmp_dir) && !is_link($tmp_dir)) {
     $tmp_files = $env->scanDirectory($tmp_dir);
+    $selected = $node->getData('inline_uploads');
+    if (is_array($selected)) {
+      $tmp_files = array_intersect($tmp_files, $selected);
+    }
     foreach ($tmp_files as $file) {
       $tmp_file_path = $tmp_dir . '/' . $file;
 
@@ -193,7 +276,9 @@ function file_node_after_save(Environment $env, array &$vars) {
       }
     }
     $vars['uploaded_files'] = $uploaded_files;
-    rmdir($tmp_dir);
+    if (!is_array($selected) || !$env->scanDirectory($tmp_dir)) {
+      rmdir($tmp_dir);
+    }
   }
   }
 }
