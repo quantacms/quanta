@@ -1,0 +1,13 @@
+[FORM|name=files:
+  <p id="media-guide">Choose an MP4, a JPG or PNG poster, or both. The last file of each kind is shown. Add English WebVTT captions as a .txt file with the same base name as the movie.</p>
+  <input type="hidden" name="tmp_upload_dir" value="[ATTRIBUTE|name=tmp_files_dir]">
+  <div class="upload-files">
+    <div class="drop">
+      <label for="screening-media">Choose project media</label>
+      <input type="file" id="screening-media" name="files" multiple thumbnail=false aria-describedby="media-guide"
+             data-max_file_size="25165824" accept="video/mp4,image/jpeg,image/png,image/webp,text/plain">
+    </div>
+  </div>
+  <p id="max-size-error-message" role="alert" style="display:none">Choose a file under 24 MiB. Your server may have a lower limit.</p>
+]
+[FILES_ADMIN|file_field=files|sort=weight|asc|class=delete-action]

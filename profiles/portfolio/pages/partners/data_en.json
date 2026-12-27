@@ -1,0 +1,15 @@
+{
+  "title": "Partners",
+  "teaser": "The credits behind the frames.",
+  "body": "<h2>North Jetty Cinema</h2><p>Our screening partner lets us test every title at the back of a full-size auditorium.</p><h2>Harbour Print Room</h2><p>For [LINK:windward], the print team mixed a blue ink that stayed dense on uncoated stock.</p>",
+  "author": "administrator",
+  "timestamp": 1741564800,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": []
+}

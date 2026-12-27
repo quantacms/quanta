@@ -1,0 +1,19 @@
+{
+  "title": "Current",
+  "teaser": "Eight seconds of silent motion",
+  "body": "<p>A vermilion sphere rides a travelling wave of ivory keys on a midnight-blue stage.</p><h2>Finding a rhythm</h2><p>We began with a piano and took away the sound. As each key lifts, it passes a pulse to its neighbour. The sphere gives the eye a single point to follow across the wave.</p>",
+  "author": "administrator",
+  "timestamp": 1750550400,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "current.jpg",
+    "current.mp4",
+    "current.vtt"
+  ]
+}
