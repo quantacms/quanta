@@ -1,0 +1,15 @@
+{
+  "title": "About",
+  "teaser": "A small journal of coastal walks.",
+  "body": "<p>This journal follows a short stretch of coast through the seasons. The route stays the same. The waterline never does.</p><h2>Keeping your own journal</h2><p>Pick a patch of ground you can revisit. Record one thing you notice each time, even if the tide has washed away the thing you came to see.</p>",
+  "author": "administrator",
+  "timestamp": 1767312000,
+  "thumbnail": null,
+  "status": "node-status-published",
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  }
+}
