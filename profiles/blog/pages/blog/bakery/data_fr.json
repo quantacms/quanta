@@ -1,0 +1,17 @@
+{
+  "title": "Du pain avant l’aube",
+  "teaser": "Une porte ouverte, quatre sacs de farine et une file qui se forme bien avant que la lumière s’allume.",
+  "body": "<p>À quatre heures et demie, la rue est si calme qu’on entend quelqu’un balayer la farine sur une table. Je suis le bruit jusqu’à la porte de service de la boulangerie.</p><p>Trois personnes attendent déjà. La première a garni son panier d’un torchon à carreaux. Derrière elle, deux hommes en bleu de travail se partagent un journal.</p><h2>La première fournée</h2><p>Le boulanger fait rouler une échelle de pains. Nous avançons tous d’un petit pas. Je dessine les miches à toute vitesse. Quand j’arrive à la dernière étagère, elle est vide.</p><p>La femme au panier partage son pain et me donne le quignon. Il laisse une tache ronde sur le papier. J’en fais un soleil.</p>",
+  "author": "administrator",
+  "timestamp": 1758931200,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": [
+    "bakery.svg"
+  ]
+}

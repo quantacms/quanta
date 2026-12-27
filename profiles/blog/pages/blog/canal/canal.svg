@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" role="img">
+  <title>A narrowboat passes the lock gates at the blue hour</title>
+  <defs>
+    <linearGradient id="hour" x2="0" y2="1">
+      <stop stop-color="#24428c"/><stop offset=".5" stop-color="#91dada"/><stop offset="1" stop-color="#4859b8"/>
+    </linearGradient>
+    <g id="lamp" fill="#1b2358">
+      <path d="M-6 11H6v238H-6zm-12 3-8-54h52l-8 54zM-31-46 0-67l31 21z"/>
+      <path fill="#ffdf84" d="M-17-33h34L12 5h-24z"/>
+    </g>
+    <g id="bank" fill="#202863">
+      <path d="M0 0h63v80h47V52h27v140h54v-77h18v48h30v72h14v-33h47v56h45v24l78 44L0 482z"/>
+      <path fill="#ffbc73" d="M15 48h17v38H15zm-3 88h17v28H12zm105-45h8v18h-8zm63 130h7v21h-7zm45-39h7v13h-7zm52 47h7v14h-7z"/>
+      <path fill="#111c50" d="M0 287 419 323v10L0 431zm0-205h87v213H0zm80 84h88v149H80zm67 42h73v90h-73z"/>
+      <path fill="#384897" d="m0 311 388 16-390 61z"/>
+      <path fill="#f2b474" d="m0 325 331 4-331 4z"/>
+    </g>
+  </defs>
+  <path fill="url(#hour)" d="M0 0h960v660H0z"/>
+  <circle cx="595" cy="126" r="64" fill="#ffe6a0"/>
+  <path d="m97 95 224 1-82 8H97zm347 71 333-14-115 10zm-55 86 212-6-77 8z" fill="#9fcdde"/>
+  <path fill="#5f8bbd" d="M0 0h105v91h82v51h39v65h61v-80h23v-15h17v123h40v-20h25v40h30v30h24v30H0zm960 38H782v132h-49v-43h-29v120h-94v-25h-32v54h-27v38h409z"/>
+  <use href="#bank"/><use href="#bank" transform="translate(960) scale(-1 1)"/>
+  <g fill="#374483">
+    <path d="M0 470 380 349l-76 36-105 24 80-11L0 525zm960-8L576 349l196 75-89-17 277 116zM0 598l211-86-20 15L0 622zm960 41-194-90 194 54z"/>
+    <path d="M61 327h349v10H61zm484 0h360v10H545z"/>
+  </g>
+  <path fill="#82d4dc" d="m93 534 216-41-48 18zm168 32 297-40-52 19zm139 25 349-34-70 25zm-81-127 171-19-23 10zm71-97 236-20-65 12z"/>
+  <path fill="#ffcc86" d="m94 428 63-9-35 12zm-29 35 100-17-23 16zm2 58 66-13-21 10zm723-92 56 9-54 3zm-38 37 106 12-34 7zm-52 45 114 23-103-9z"/>
+  <use href="#lamp" x="114" y="124"/><use href="#lamp" x="846" y="124"/>
+  <use href="#lamp" transform="translate(259 219) scale(.51)"/><use href="#lamp" transform="translate(701 219) scale(.51)"/>
+  <use href="#lamp" transform="translate(350 272) scale(.25)"/><use href="#lamp" transform="translate(610 272) scale(.25)"/>
+  <path fill="#202358" d="M338 384h299l-22 41-51 15H393l-37-21zm60-18V257h155v109zm7-122h141v14H405zm23-36h18v39h-18z"/>
+  <path fill="#ff795e" d="M354 371h257l-4 35H364zm51-67h143v61H405z"/>
+  <path fill="#ffe28d" d="M411 266h35v31h-35zm46 0h33v31h-33zm44 0h39v31h-39zm-87 52h121v6H414zm-61 48h257v11H353z"/>
+  <path fill="#152155" d="m405 318-44 63h48zM550 311l59 70h-61z"/>
+  <path fill="#ffe290" d="m452 461 62-4-17 9zm-34 29 87-9-20 8zm-5 58 74-15-14 12z"/>
+  <path fill="#191c49" d="m0 473 159-18 131 205H0zm960 0-159-18-131 205h290z"/>
+  <path fill="#394391" d="m0 485 140-18 92 146L0 521zm960 0-140-18-92 146 232-92z"/>
+  <path fill="#ff9976" d="m0 520 239 102 7 21L0 533zm960 0L721 622l-7 21 246-110z"/>
+</svg>

@@ -1,0 +1,15 @@
+{
+  "title": "Dernier tram",
+  "teaser": "Carnet de ville illustré",
+  "body": "<p>Vous avez raté un arrêt ?</p>",
+  "author": "administrator",
+  "timestamp": 1738368000,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": []
+}

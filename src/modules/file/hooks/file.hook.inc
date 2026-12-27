@@ -132,7 +132,7 @@ function file_node_presave(Environment $env, array $vars) {
   //
   foreach ($uploaded_files as $form_name => $uploaded_file_list) {
     if($isMultiple){
-      $old_files = $node->json->{$form_name};
+      $old_files = $node->json->{$form_name} ?? [];
       if(!empty($old_files)){
         $old_files = is_array( $old_files ) ? $old_files : [$old_files];
         $uploaded_file_list = array_merge($old_files, $uploaded_file_list);

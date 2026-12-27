@@ -1,0 +1,15 @@
+{
+  "title": "Last Tram",
+  "teaser": "An illustrated city journal",
+  "body": "<p>Missed a stop?</p>",
+  "author": "administrator",
+  "timestamp": 1738368000,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": []
+}

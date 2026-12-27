@@ -1,0 +1,167 @@
+/* Keep the reading styles inside the edition. Quanta's editor lives outside it. */
+body.tram {
+  --ink: #20214c;
+  --paper: #fffaf1;
+  --blue: #2d47ad;
+  --line: #c6c5cc;
+  --red: #f97458;
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: "Avenir Next", "Segoe UI", Arial, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font: 17px/1.55 var(--sans);
+  text-align: left;
+}
+.tram .edition {
+  width: min(89%, 1224px);
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.tram .edition a { color: inherit; text-decoration: none; }
+.tram .edition a:hover { color: var(--blue); text-decoration: underline; text-underline-offset: .22em; }
+.tram a:focus-visible { outline: 3px solid var(--blue); outline-offset: 5px; }
+.tram .skip { position: absolute; left: 1rem; top: -5rem; background: white; padding: .5em 1em; }
+.tram .skip:focus { top: 1rem; z-index: 5; }
+.tram .mast, .tram .mast nav, .tram .imprint, .tram .desk, .tram .colophon {
+  display: flex;
+  align-items: center;
+  gap: 1.8rem;
+  flex-wrap: wrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+.tram .mast {
+  justify-content: space-between;
+  padding: 1.65rem 0;
+  border-bottom: 2px solid;
+}
+.tram .imprint { gap: 1rem; }
+.tram .imprint a {
+  padding-left: 1.36em;
+  background: left center / 1.06em auto no-repeat url('../tram.svg');
+  font: bold clamp(2.1rem, 3.1vw, 2.9rem)/1.18 var(--serif);
+  letter-spacing: -.06em;
+}
+.tram .imprint span {
+  padding-left: 1rem;
+  border-left: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 500;
+}
+.tram .mast nav a { padding-block: .44rem; }
+.tram .mast nav :is(.link-active, .link-lineage-active) { box-shadow: inset 0 -3px var(--red); }
+.tram .mast .edition-link {
+  color: var(--blue);
+  padding-left: 1.8rem;
+  background: radial-gradient(circle at .55rem, var(--ink) 3px, transparent 3.5px),
+    radial-gradient(circle at .55rem, transparent 7px, var(--blue) 7.5px 8.5px, transparent 9px);
+}
+.tram .desk:not(:empty) { padding-block: 1rem; }
+.tram .desk a { color: var(--blue); padding: .4em 0; background: none; text-decoration: underline; }
+.tram .edition main { display: block; padding: clamp(1.7rem, 4vw, 3.7rem) 0; }
+.tram .edition :is(h1, h2, h3) {
+  display: block;
+  margin: 0;
+  font: bold 2.1rem/1.08 var(--serif);
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.tram .edition h1 { font-size: clamp(2.55rem, 4.85vw, 4.3rem); line-height: 1.01; }
+.tram .edition time {
+  display: block;
+  color: var(--blue);
+  font: 600 .82rem/1.4 var(--sans);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.tram .edition time::before {
+  content: "";
+  display: inline-block;
+  width: .64em;
+  height: .64em;
+  background: var(--red);
+  border-radius: 50%;
+  margin-right: .7em;
+  vertical-align: .07em;
+}
+.tram .print { display: block; width: 100%; height: auto; }
+.tram .lead, .tram .dispatch { position: relative; }
+.tram .lead {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  align-items: center;
+  gap: 4.5%;
+}
+.tram .lead.text-only { display: block; max-width: 45rem; }
+.tram .caption :is(h1, h3) { margin: 1.05rem 0 .8rem; }
+.tram .caption p { margin: 0; }
+.tram .lead .caption p { font: clamp(1.2rem, 1.68vw, 1.52rem)/1.48 var(--serif); }
+.tram .caption a::after { content: ""; position: absolute; inset: 0; }
+.tram .read {
+  display: inline-block;
+  margin-top: 1.7rem;
+  font-weight: 650;
+  border-bottom: .18rem solid var(--red);
+}
+.tram .edition .section-title {
+  display: flex;
+  gap: 1.2rem;
+  margin: clamp(2rem, 4vw, 4rem) 0 1.7rem;
+  align-items: center;
+  font-size: 1.85rem;
+}
+.tram .section-title::after { content: ""; flex: 1; border-top: 1px solid; }
+.tram .earlier { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3rem 4.5%; }
+.tram .dispatch .print { margin-bottom: 1.4rem; }
+.tram .dispatch h3 { font-size: clamp(1.8rem, 2.9vw, 2.4rem); }
+.tram .dispatch p { max-width: 48ch; }
+.tram .endnote { margin-top: 3.5rem; text-align: center; }
+.tram .endnote p { display: inline; margin-right: .45rem; }
+.tram .edition :is(.endnote, .story) a { color: var(--blue); text-decoration: underline; text-underline-offset: .16em; }
+.tram .endnote a::after { content: " →"; }
+.tram .story, .tram .archive { display: block; max-width: 56rem; margin: auto; }
+.tram .story > :not(.print) { max-width: 42rem; margin-inline: auto; }
+.tram .story time { margin-bottom: 1rem; }
+.tram .story .print { margin: 2.2rem auto; }
+.tram .story p { font: 1.31rem/1.65 var(--serif); margin-block: 1.1em; }
+.tram .story .standfirst { font: 1.25rem/1.55 var(--sans); }
+.tram .story h2 { margin-top: 1.5em; }
+.tram .back { margin-top: 2rem; }
+.tram .back::before { content: "← "; }
+.tram .archive nav { display: flex; flex-wrap: wrap; gap: .65rem 1.6rem; margin: 1.8rem 0 3.5rem; }
+.tram .archive nav a { color: var(--blue); font-weight: 600; border-bottom: 2px solid var(--red); }
+.tram .archive section { scroll-margin-top: 1.5rem; margin-bottom: 2.7rem; }
+.tram .archive ul { list-style: none; margin: 1.25rem 0 0; padding: 0; }
+.tram .archive li {
+  display: grid;
+  grid-template-columns: 13rem 1fr;
+  align-items: center;
+  gap: .4rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.tram .archive li a { font: 1.55rem/1.3 var(--serif); }
+.tram .colophon { border-top: 2px solid; padding: 1.65rem 0 2.3rem; }
+.tram .colophon .link-home { font: bold 1.4rem var(--serif); margin-right: auto; }
+@media (max-width: 980px) {
+  .tram .imprint span { display: none; }
+  .tram .lead { grid-template-columns: 1.15fr 1fr; }
+}
+@media (max-width: 760px) {
+  .tram .edition { width: 90%; }
+  .tram .mast { gap: .6rem 1.65rem; padding: 1.1rem 0 .6rem; }
+  .tram .mast nav, .tram .colophon, .tram .desk { gap: 1.3rem; font-size: 15px; }
+  .tram .lead, .tram .earlier, .tram .archive li { grid-template-columns: 1fr; gap: 1.25rem; }
+  .tram .earlier { row-gap: 2.25rem; }
+  .tram .archive li { gap: .45rem; }
+  .tram .story p { font-size: 1.17rem; }
+  .tram .story .standfirst { font-size: 1.1rem; }
+  .tram .read { margin-top: 1.05rem; }
+  .tram .caption :is(h1, h3) { margin: .7rem 0; }
+  .tram .dispatch .print { margin-bottom: 1rem; }
+  .tram .colophon .link-home { font-size: 1.17rem; }
+}
+@media print {
+  .tram .mast nav, .tram .desk, .tram .colophon, .tram .back, .tram .skip { display: none; }
+  .tram .story .print { max-width: 20rem; }
+}

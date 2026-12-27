@@ -1,0 +1,15 @@
+{
+  "title": "À propos",
+  "teaser": "Un carnet, un abonnement de tram et une seule règle.",
+  "body": "<p>À la fin du mois, je descends du tram à un arrêt auquel je ne prête jamais attention. Dans ma poche, un crayon et une feuille pliée en quatre. Ma règle, c’est de rester sur place jusqu’à ce que la feuille soit pleine.</p><p>Dessiner un banc vide prend deux minutes. Sur le même banc, quelqu’un essaie de mettre un manteau à un petit chien et j’y passe une heure.</p><h2>Deux façons de lire</h2><p>De retour chez moi, je redessine ces lieux en couleur et je raconte mes promenades en français et en anglais. En haut de la page, un lien vous permet de lire l’autre version du récit quand elle existe.</p><p>— Lou</p>",
+  "author": "administrator",
+  "timestamp": 1738368000,
+  "status": "node-status-published",
+  "permissions": {
+    "node_view": "anonymous",
+    "node_edit": "admin",
+    "node_add": "admin",
+    "node_delete": "admin"
+  },
+  "files": []
+}
