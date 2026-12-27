@@ -2,4 +2,20 @@
     [INPUT|type=file|plugin=drop|name=files:files]
     [INPUT|title=thumbnail|id=edit_thumbnail|type=hidden|name=edit-thumbnail|value={ATTRIBUTE|name=thumbnail|no_qtags}:metadata-form]
 ]
-[FILES_ADMIN|file_field=files|sort=weight]
+<div class="file-manager">
+    <div class="file-view-switch" role="group" aria-label="[TEXT:File view]">
+        <button type="button" data-layout="list" aria-pressed="true">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+                <path d="M1 2h3v3H1zM6 2h11v3H6zM1 8h3v3H1zM6 8h11v3H6zM1 14h3v3H1zM6 14h11v3H6z"/>
+            </svg>
+            [TEXT:List]
+        </button>
+        <button type="button" data-layout="grid" aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+                <path d="M1 1h7v7H1zM10 1h7v7h-7zM1 10h7v7H1zM10 10h7v7h-7z"/>
+            </svg>
+            [TEXT:Icons and previews]
+        </button>
+    </div>
+    [FILES_ADMIN|file_field=files|sort=weight]
+</div>

@@ -117,6 +117,10 @@ $(function () {
 
     var ul = $(elementContext).closest('.shadow-content').find('ul.list');
 
+    // A pending file should be as sortable as a saved file in Manage Files.
+    if (ul.closest('.file-manager').length) {
+      tpl.prepend('<span class="sort-handle"></span>');
+    }
     if (!hasMultipleAttribute) {
       ul.children().hide();
     }
@@ -163,6 +167,17 @@ $(function () {
 });
 
 
+// Keep the same rows, previews and form fields when switching views. Shadow can
+// load this script again, so replace only our own delegated handler.
+$(document).off('click.fileLayout', '.file-view-switch button')
+  .on('click.fileLayout', '.file-view-switch button', function () {
+    var manager = $(this).closest('.file-manager');
+    manager.toggleClass('file-grid', this.dataset.layout === 'grid');
+    $(this).attr('aria-pressed', 'true').siblings('button').attr('aria-pressed', 'false');
+    // Sortable needs to recheck both item positions and horizontal movement.
+    manager.find('.list-file_admin.ui-sortable').sortable('refresh');
+  });
+
 // Initialize button events for file table admin.
 var refreshFileActions = function (fileElement, justView = false, deleteAction = true, thumbnailAction = true) {
   var filename = fileElement.find('.file-link').data('filename');
@@ -171,8 +186,14 @@ var refreshFileActions = function (fileElement, justView = false, deleteAction =
   // Check if inputFileInsideForm has the 'multiple' attribute
   hasMultipleAttribute= inputFileInsideForm.attr('multiple') !== undefined;
  
-  if (fileElement.find('.file-preview').length) {
-    fileElement.prepend('<input type="hidden" class="file-name" name="uploaded_file' + '-' + formname + '-' + filename + '" value="' + filename + '" >');
+  // Upload completion refreshes existing rows, too. Shadow serializes every input.
+  if (fileElement.find('.file-preview').length && !fileElement.children('input.file-name').length) {
+    $('<input>', {
+      type: 'hidden',
+      class: 'file-name',
+      name: 'uploaded_file-' + formname + '-' + filename,
+      value: filename
+    }).prependTo(fileElement);
   }
   if(!justView){
      /**

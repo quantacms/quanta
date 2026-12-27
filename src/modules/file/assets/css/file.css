@@ -412,3 +412,73 @@ ul.file_admin  li {
     width: 45px;
     margin-bottom: 1rem;
 }
+
+.file-view-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.file-view-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 12px;
+    border: 1px solid #8796a5;
+    border-radius: 6px;
+    background: white;
+    color: #243648;
+    font: inherit;
+    cursor: pointer;
+}
+
+.file-view-switch button[aria-pressed="true"] {
+    border-color: #175a8a;
+    background: #175a8a;
+    color: white;
+}
+
+.file-view-switch button:focus-visible {
+    outline: 2px solid #175a8a;
+    outline-offset: 2px;
+}
+
+.file-manager.file-grid ul.file_admin {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    gap: 12px;
+}
+
+.file-manager.file-grid .list-item-file_admin {
+    /* jQuery UI 1.12 detects horizontal sorting by float, even in a grid. */
+    float: left;
+    min-width: 0;
+    padding: 10px 10px 10px 38px;
+    margin: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.file-manager.file-grid .sort-handle {
+    width: 30px;
+    cursor: move;
+}
+
+.file-manager.file-grid .file-preview {
+    display: block;
+    min-width: 0;
+    max-width: none;
+    height: 9rem;
+}
+
+.file-manager.file-grid .file-preview-item {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+}
+
+.file-manager.file-grid .file-link {
+    margin: 8px 0 0;
+}
