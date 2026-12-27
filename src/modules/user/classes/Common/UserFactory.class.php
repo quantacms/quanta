@@ -550,7 +550,7 @@ class UserFactory {
   }
 
   public static function getBearerToken() {
-    $headers = getallheaders();
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
     if (isset($headers['Authorization'])) {
         $matches = [];
         if (preg_match('/Bearer\s(\S+)/', $headers['Authorization'], $matches)) {
