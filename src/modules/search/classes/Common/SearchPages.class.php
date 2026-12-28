@@ -154,6 +154,14 @@ final class SearchPages
             return '';
         }
         $value = preg_replace('~<(script|style|template)\b[^>]*>.*?</\1\s*>~is', ' ', $value);
+        // Separate blocks before stripping markup, but keep words such as <em>sea</em>side intact.
+        $value = preg_replace(
+            '~</?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|fieldset|figcaption|figure'
+            . '|footer|form|h[1-6]|header|hgroup|hr|legend|li|main|menu|nav|ol|p|pre|section|summary'
+            . '|table|tbody|td|tfoot|th|thead|tr|ul)(?=[\s/>])~i',
+            ' $0',
+            (string) $value
+        );
         $value = html_entity_decode(strip_tags((string) $value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $value = preg_replace('/\[[^\]]*\]|\{[^}]*\}/s', ' ', $value);
         return trim((string) preg_replace('/\s+/u', ' ', (string) $value));

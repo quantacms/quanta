@@ -30,7 +30,10 @@ $story = [
     'body' => '<p>Ocean</p><script>SECRET</script>[NODE:SECRET]{TITLE:SECRET}',
     'author' => 'ida', 'timestamp' => 1735689600, 'internal' => 'SECRET',
 ] + $public;
-seed($site, 'pages/news/story', $story, 'en');
+$article = '<h2>Halfway across</h2><p class="intro">From the <em>sea</em>side</p>'
+    . '<p>Paris<BR/>Lyon</p><ul><li>Rivers</li><li>Forests</li></ul>'
+    . '<table><tr><th>Coast</th><td>Harbour</td></tr></table>';
+seed($site, 'pages/news/story', ['body' => $story['body'] . $article] + $story, 'en');
 seed($site, 'pages/news/story', ['title' => 'Mer Bleue'] + $public, 'fr');
 seed($site, 'pages/work/map', ['title' => 'Ocean map', 'author' => 'sam'] + $story, 'en');
 seed($site, 'pages/news/archive', ['title' => 'Ocean archive', 'timestamp' => 1704067200] + $story, 'en');
@@ -56,7 +59,8 @@ $documents = array_column(iterator_to_array($en->documents()), null, 'name');
 ksort($documents);
 eq(array_keys($documents), ['archive', 'home', 'map', 'story'], 'Private, hidden, account, inherited and draft content excluded');
 eq($documents['story'] ?? [], [
-    'name' => 'story', 'title' => 'Ocean & Sky', 'teaser' => 'Blue water', 'body' => 'Ocean',
+    'name' => 'story', 'title' => 'Ocean & Sky', 'teaser' => 'Blue water',
+    'body' => 'Ocean Halfway across From the seaside Paris Lyon Rivers Forests Coast Harbour',
     'section' => 'news', 'author' => 'ida', 'year' => '2025',
 ], 'Public fields only, markup and Qtags stripped');
 eq($en->lookup('../privateuser'), null, 'Reject non-slug and out-of-tree hits');
@@ -152,6 +156,14 @@ $env->setData('doctor', null);
 $all = $render('[RESULTS]');
 eq(substr_count($all, '<li>'), 20, 'Bound the result list');
 ok(str_contains($all, 'first 500 matches'), 'Disclose the candidate cap');
+if ($url) {
+    // Only the real analyzer tokenizes the body. The offline fixture returns every candidate.
+    foreach (['across', 'From', 'seaside', 'Paris', 'Lyon', 'Rivers', 'Forests', 'Coast', 'Harbour'] as $word) {
+        $html = $render('[RESULTS]', ['q' => $word]);
+        ok(str_contains($html, 'href="/en/story/"'), "Search the article body for $word");
+    }
+    ok(!str_contains($render('[RESULTS]', ['q' => 'acrossFrom']), '/en/story/'), 'No joined heading and paragraph');
+}
 
 $input = ['q' => 'Ocean', 'filter' => ['section' => ['news'], 'year' => ['2025']]];
 $html = $render('[RESULTS]', $input);
