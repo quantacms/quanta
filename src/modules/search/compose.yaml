@@ -1,0 +1,17 @@
+# Local development only. Keep the listener on loopback, never on a public host.
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "127.0.0.1:19382:9200"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:9200/"]
+      interval: 5s
+      timeout: 4s
+      retries: 30

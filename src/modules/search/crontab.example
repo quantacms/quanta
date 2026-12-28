@@ -1,0 +1,3 @@
+# Install in the site's crontab, with QUANTA_SEARCH_URL in its environment.
+# Replace the checkout path and site name. Use --language=en to index just English.
+*/15 * * * * cd /var/www/quanta && ./doctor example.org search-index
