@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "Above the pine line",
+  "teaser": "When the trees ran out, the wind took over the job of turning the pages.",
+  "body": "<figure class=\"log\">\n  <svg viewBox=\"0 0 600 92\" aria-hidden=\"true\">\n    <path fill=\"currentColor\" opacity=\".16\" d=\"M0 82 43 68 69 70 114 48 133 51 191 32 206 38 270 9 322 18 344 12 378 32 410 30 480 60 515 52 543 64 600 80 V92H0Z\"/>\n    <path fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" d=\"M0 82 43 68 69 70 114 48 133 51 191 32 206 38 270 9 322 18 344 12 378 32 410 30 480 60 515 52 543 64 600 80\"/>\n  </svg>\n  <figcaption>A long climb to the twin summits, then a dip into the saddle on the way down.</figcaption>\n  <details open>\n    <summary>Walking log</summary>\n    <dl>\n      <div><dt>Distance</dt><dd>9.6 km</dd></div>\n      <div><dt>Ascent</dt><dd>480 m</dd></div>\n      <div><dt>On foot</dt><dd>3 h 20</dd></div>\n    </dl>\n  </details>\n</figure>\n<p>The last pine was shorter than my boot. I had been looking up for the end of the forest and nearly put my foot on it. Three small cones hung from one side, all pointing away from the pass.</p>\n<p>I took out my notebook to draw it. The wind flicked back through September, paused at a shopping list and held the paper there with surprising force. I made the drawing between the bread and the soap.</p>\n<h2>On the other side</h2>\n<p>Over the lip of the ridge everything was still. A scrap of wool on the wire hung straight down. I sat with my back against a post and ate a pear, watching cloud spill over the pass and disappear a few feet above the grass.</p>\n<p>At home I found a pine needle in the fold of the book. I taped it beside the drawing for scale.</p>",
+  "author": "administrator",
+  "timestamp": 1728734400,
+  "status": "node-status-published",
+  "thumbnail": null
+}

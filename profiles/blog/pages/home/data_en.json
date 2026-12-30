@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "The long way home",
+  "teaser": "Short stories from the hills, the water’s edge and the empty stretches in between.",
+  "body": "<p><a href=\"#entries\">Browse the journal ↓</a></p>",
+  "author": "administrator",
+  "timestamp": 1712059200,
+  "status": "node-status-published",
+  "thumbnail": null
+}

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 640">
+  <title>Last light in the valley</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ed9564"/>
+      <stop offset="1" stop-color="#ffe1a7"/>
+    </linearGradient>
+    <path id="fir" d="M0 0 1-30 18-26 6-45 15-42 5-60 11-57 0-87-11-56-6-59-15-39-7-42-19-24-2-30-3 0Z"/>
+    <g id="grove">
+      <use xlink:href="#fir" transform="translate(0 6) scale(.72)"/>
+      <use xlink:href="#fir" x="18"/>
+      <use xlink:href="#fir" transform="translate(38 8) scale(.62)"/>
+      <use xlink:href="#fir" transform="translate(56 12) scale(.88)"/>
+      <use xlink:href="#fir" transform="translate(76 18) scale(1.24)"/>
+      <use xlink:href="#fir" transform="translate(98 21) scale(.79)"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h960v360H0z"/>
+  <circle fill="#fff0be" cx="620" cy="178" r="102"/>
+  <path fill="#ffda9b" d="M0 93h112l36 14h53l47 11H0zm715 51 61-13h57l24-9h103v22zm-396 60 72-14h132l46 14z"/>
+  <path fill="#cc7050" d="M0 237 155 142 210 178 225 172 339 238 403 220 438 233 507 202 550 217 614 190 720 254 890 146 960 150V398H0Z"/>
+  <path fill="#ffe2af" d="m97 178 58-36 55 36-37-13-15 11-11-16zm460 36 57-24 48 29-39-13-14 7-10-9Z"/>
+  <path fill="#886264" d="M0 151 77 234 123 222 290 283 376 262 451 297 572 263 592 273 682 228 753 248 858 199 960 169V415H0Z"/>
+  <path fill="#527577" d="m0 225 161 46 158 56 93-15 100 29 92-21 62 8 138-61 52 2 104-66v265H0Z"/>
+  <path fill="#2b6164" d="M0 301 192 329 343 366 494 388 676 356 814 318 960 296V640H0Z"/>
+  <path fill="#ffc07b" d="M481 387q186 8 19 28c-163 20 208 12 209 56 0 49-387 22-270 90l202 79H287c-110-95 40-121 217-142 295-34-55-29-105-60-35-24 276-36 82-51Z"/>
+  <path fill="#ffe5a3" d="m473 446 121 9-75-1zm-89 77 144-19-49 12zm-38 51 75 4 44 15z"/>
+  <g fill="#19494c">
+    <use xlink:href="#grove" transform="translate(0 314) scale(1.5)"/>
+    <use xlink:href="#grove" transform="translate(162 367) scale(1.1)"/>
+    <use xlink:href="#grove" transform="translate(271 406) scale(.6)"/>
+    <use xlink:href="#grove" transform="translate(940 341) scale(-1.4 1.4)"/>
+    <use xlink:href="#grove" transform="translate(795 385) scale(-.86 .86)"/>
+    <path d="M0 269Q148 320 388 425L0 534Zm960 35L602 419l358 52Z"/>
+  </g>
+  <g fill="#0d3439">
+    <use xlink:href="#grove" transform="translate(956 453) scale(-2.2 2.2)"/>
+    <use xlink:href="#grove" transform="translate(756 536) scale(-1.1 1.1)"/>
+    <use xlink:href="#grove" transform="translate(18 464) scale(2.4)"/>
+    <path d="M0 390Q196 433 371 640H0Zm960 5Q794 505 711 535L517 640h443Z"/>
+  </g>
+  <path d="M283 103q15-2 24 9 5-14 21-18m12 37q10-5 19 2 3-10 16-14m-130 17q9-1 15 6 4-10 11-11" fill="none" stroke="#463f45" stroke-width="4"/>
+</svg>

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "A pocket of blue",
+  "teaser": "At the bottom of the old chalk cutting, spring arrived a few yards at a time.",
+  "body": "<figure class=\"log\">\n  <svg viewBox=\"0 0 600 92\" aria-hidden=\"true\">\n    <path fill=\"currentColor\" opacity=\".16\" d=\"M0 23 48 18 80 24 100 21 154 55 194 72 271 78 310 68 373 75 412 66 468 40 493 43 535 22 600 17 V92H0Z\"/>\n    <path fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" d=\"M0 23 48 18 80 24 100 21 154 55 194 72 271 78 310 68 373 75 412 66 468 40 493 43 535 22 600 17\"/>\n  </svg>\n  <figcaption>A descent into the cutting and a steady climb back to the fields.</figcaption>\n  <details open>\n    <summary>Walking log</summary>\n    <dl>\n      <div><dt>Distance</dt><dd>4.8 km</dd></div>\n      <div><dt>Ascent</dt><dd>130 m</dd></div>\n      <div><dt>On foot</dt><dd>1 h 30</dd></div>\n    </dl>\n  </details>\n</figure>\n<p>From the field the old railway looked like a dark seam in a green coat. Down on the track bed I could stretch out both arms and still have room for a bicycle to pass on either side.</p>\n<p>The north wall was wet enough to write in with a finger. A few steps away on the sunny side, the chalk came off dry on my sleeve.</p>\n<h2>Counting butterflies</h2>\n<p>I saw the first blue butterfly just past the bend. By the next marker I had counted eleven. Then I stopped to tie a lace and watched one fly back to the bend, settle for a moment and come round again.</p>\n<p>In the notebook I crossed out the number. There was at least one blue butterfly, and it had walked the whole length of the cutting with me.</p>",
+  "author": "administrator",
+  "timestamp": 1714219200,
+  "status": "node-status-published",
+  "thumbnail": null
+}
