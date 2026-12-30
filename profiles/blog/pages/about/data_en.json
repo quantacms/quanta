@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "About Ridgeline",
+  "teaser": "A field notebook for small things noticed on foot.",
+  "body": "<p>On the first page of my notebook I wrote a rule. Before putting down the name of a place, write down one thing you can hear.</p>\n<p>It saved me from three pages of nothing but distances. Now I have the soft ticking of gorse pods, a ferry chain and the sound of somebody splitting wood a mile away.</p>\n<h2>Reading the notebook</h2>\n<p>Each story opens with a little sketch of the ground covered. Unfold the walking log to see the distance, climb and time on foot.</p>\n<p>These are fictional walks written for the Ridgeline sample blog. The sketches are illustrations only. Please use a local map when planning a walk.</p>",
+  "author": "administrator",
+  "timestamp": 1712145600,
+  "status": "node-status-published",
+  "thumbnail": null
+}

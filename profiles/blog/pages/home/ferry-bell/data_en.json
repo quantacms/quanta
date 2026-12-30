@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "node_add": "admin",
+    "node_edit": "admin",
+    "node_delete": "admin",
+    "node_view": "anonymous"
+  },
+  "title": "The ferry bell",
+  "teaser": "A brass bell, a missing timetable and an unplanned afternoon on the bank.",
+  "body": "<figure class=\"log\">\n  <svg viewBox=\"0 0 600 92\" aria-hidden=\"true\">\n    <path fill=\"currentColor\" opacity=\".16\" d=\"M0 47 56 60 84 55 115 70 164 69 222 74 310 73 336 65 385 70 422 56 445 51 470 61 526 70 600 74 V92H0Z\"/>\n    <path fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" d=\"M0 47 56 60 84 55 115 70 164 69 222 74 310 73 336 65 385 70 422 56 445 51 470 61 526 70 600 74\"/>\n  </svg>\n  <figcaption>Mostly level towpath with one short rise behind the mill.</figcaption>\n  <details open>\n    <summary>Walking log</summary>\n    <dl>\n      <div><dt>Distance</dt><dd>6.2 km</dd></div>\n      <div><dt>Ascent</dt><dd>65 m</dd></div>\n      <div><dt>On foot</dt><dd>1 h 45</dd></div>\n    </dl>\n  </details>\n</figure>\n<p>There were four screw holes where the timetable used to be. In its place somebody had hung a brass bell from a length of blue cord. I gave it a pull and waited for a boat.</p>\n<p>Two ducks came over. After a while a third joined them. Across the river a woman in a red jumper was laying a row of tea towels on a hedge to dry.</p>\n<h2>A second crossing</h2>\n<p>The next bridge was a mile upstream. I followed the towpath behind the mill and came back along the opposite bank, where the red jumper had vanished but the towels were still out.</p>\n<p>From there I could read the paint on the far side of the little ferry shed. The boat ran on Sundays in June. Just then the bell rang again. I watched three ducks set off across the river.</p>",
+  "author": "administrator",
+  "timestamp": 1723982400,
+  "status": "node-status-published",
+  "thumbnail": null
+}
